@@ -1,5 +1,6 @@
 local __SNOWHUB_BODY = [====[
-local __SELF_BODY = ...
+local __SELF_BODY, __IS_AUTOBOOT = ...
+
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
@@ -14,9 +15,26 @@ local Debris = game:GetService("Debris")
 local okVU, VirtualUser = pcall(function() return game:GetService("VirtualUser") end)
 local env = (getgenv and getgenv()) or _G
 
-local CACHE_FILE = "SnowHub_v10_AutoCache.lua"
-local FLAG_FILE = "SnowHub_v10_AutoFlag.txt"
-local GAMEID_FILE = "SnowHub_v10_GameId.txt"
+local CACHE_FILE = "KlyrixSnow_v11_Cache.lua"
+local FLAG_FILE = "KlyrixSnow_v11_AutoFlag.txt"
+local GAMEID_FILE = "KlyrixSnow_v11_GameId.txt"
+local CONFIG_FILE = "KlyrixSnow_v11.cfg"
+
+-- [[ ЖЁСТКАЯ ЗАЩИТА ОТ ДВОЙНОГО ИНЖЕКТА ]]
+if env.SNOWHUB_ACTIVE then
+	if __IS_AUTOBOOT and env.SNOWHUB_ACTIVE.JobId == game.JobId then
+		-- Уже запущен на этом сервере, отменяем повторный авто-инжект
+		return
+	end
+	-- Ручной перезапуск: сначала полностью выгружаем прошлую копию
+	pcall(function()
+		if type(env.SNOWHUB_ACTIVE.Unload) == "function" then
+			env.SNOWHUB_ACTIVE.Unload()
+		end
+	end)
+	env.SNOWHUB_ACTIVE = nil
+	task.wait(0.08)
+end
 
 -- [[ ПРОВЕРКА ИГРЫ: ТОЛЬКО RIVALS И ЕГО ПОД-СЕРВЕРА ]]
 local function isRivalsGame()
@@ -45,23 +63,22 @@ local function isRivalsGame()
 end
 
 if not isRivalsGame() then
-	warn("[SNOW HUB] Скрипт предназначен только для игры RIVALS.")
+	warn("[KLYRIX SNOW] Скрипт работает только в RIVALS.")
 	pcall(function()
 		game:GetService("StarterGui"):SetCore("SendNotification", {
-			Title = "SNOW HUB",
-			Text = "Этот скрипт работает только в RIVALS.",
-			Duration = 6,
+			Title = "KLYRIX SNOW",
+			Text = "Этот скрипт предназначен только для RIVALS.",
+			Duration = 5,
 		})
 	end)
 	return
 end
 
--- Запоминаем GameId текущего Rivals (важно для арен 1v1 в модах)
 env.SNOWHUB_GAMEID = game.GameId
 pcall(function()
 	if writefile then
 		writefile(GAMEID_FILE, tostring(game.GameId))
-		if type(__SELF_BODY) == "string" and #__SELF_BODY > 100 then
+		if type(__SELF_BODY) == "string" and #__SELF_BODY > 200 then
 			writefile(CACHE_FILE, __SELF_BODY)
 		end
 	end
@@ -75,56 +92,67 @@ while not workspace.CurrentCamera do
 end
 local camera = workspace.CurrentCamera
 
--- [[ ПАЛИТРА ]]
+local function shallowClone(t)
+	if table.clone then return table.clone(t) end
+	local r = {}
+	for k, v in pairs(t) do r[k] = v end
+	return r
+end
+
+-- [[ ПАЛИТРА KLYRIX × NEW YEAR ]]
 local PALETTE = {
-	Window = Color3.fromRGB(16, 30, 52),
-	Border = Color3.fromRGB(48, 82, 126),
-	Card = Color3.fromRGB(24, 43, 72),
-	Btn = Color3.fromRGB(30, 54, 88),
-	TrackOff = Color3.fromRGB(70, 95, 130),
-	ToggleOn = Color3.fromRGB(47, 158, 107),
-	Title = Color3.fromRGB(224, 244, 255),
-	Text = Color3.fromRGB(236, 246, 255),
-	SubText = Color3.fromRGB(166, 188, 214),
-	TabText = Color3.fromRGB(196, 214, 236),
-	Gold = Color3.fromRGB(246, 204, 96),
-	Ice = Color3.fromRGB(150, 224, 255),
+	Window = Color3.fromRGB(11, 16, 27),       -- Глубокое тёмное стекло Klyrix
+	Sidebar = Color3.fromRGB(15, 22, 36),
+	Border = Color3.fromRGB(40, 62, 96),
+	Card = Color3.fromRGB(18, 27, 45),
+	CardStroke = Color3.fromRGB(34, 52, 82),
+	Btn = Color3.fromRGB(24, 38, 62),
+	TrackOff = Color3.fromRGB(52, 70, 98),
+	ToggleOn = Color3.fromRGB(46, 178, 120),
+	Title = Color3.fromRGB(232, 245, 255),
+	Text = Color3.fromRGB(228, 238, 252),
+	SubText = Color3.fromRGB(145, 166, 196),
+	TabText = Color3.fromRGB(178, 198, 224),
+	Gold = Color3.fromRGB(250, 208, 96),
+	Ice = Color3.fromRGB(142, 222, 255),
+	Pine = Color3.fromRGB(28, 118, 72),
+	PineDark = Color3.fromRGB(18, 84, 50),
 	White = Color3.new(1, 1, 1),
-	Green = Color3.fromRGB(47, 158, 107),
-	Red = Color3.fromRGB(229, 72, 77),
-	Blue = Color3.fromRGB(94, 184, 255),
+	Green = Color3.fromRGB(52, 198, 130),
+	Red = Color3.fromRGB(235, 76, 86),
+	Blue = Color3.fromRGB(88, 180, 255),
 }
 
 local ACCENTS = {
-	{ Name = "Red", Label = "Красный", Color = Color3.fromRGB(229, 72, 77), Button = Color3.fromRGB(200, 50, 58) },
-	{ Name = "Green", Label = "Зелёный", Color = Color3.fromRGB(47, 158, 107), Button = Color3.fromRGB(38, 134, 90) },
-	{ Name = "Gold", Label = "Золотой", Color = Color3.fromRGB(244, 201, 93), Button = Color3.fromRGB(198, 152, 42) },
-	{ Name = "Blue", Label = "Голубой", Color = Color3.fromRGB(94, 184, 255), Button = Color3.fromRGB(46, 136, 214) },
+	{ Name = "Ice", Label = "Лёд", Color = Color3.fromRGB(94, 194, 255), Button = Color3.fromRGB(44, 136, 214) },
+	{ Name = "Red", Label = "Красный", Color = Color3.fromRGB(235, 76, 86), Button = Color3.fromRGB(196, 48, 60) },
+	{ Name = "Green", Label = "Ель", Color = Color3.fromRGB(50, 188, 122), Button = Color3.fromRGB(34, 140, 90) },
+	{ Name = "Gold", Label = "Золото", Color = Color3.fromRGB(248, 204, 92), Button = Color3.fromRGB(194, 146, 38) },
 }
 
 local CONFIG = {
-	Title = "SNOW HUB",
-	Subtitle = "Rivals New Year",
-	Version = "v10.1",
+	Title = "KLYRIX SNOW",
+	Subtitle = "New Year",
+	Version = "v11.0",
 	ToggleKey = Enum.KeyCode.G,
 	HideAllKey = Enum.KeyCode.P,
-	Accent = "Red",
-	Width = 900,
-	Height = 580,
-	Transparency = 0.08,
+	Accent = "Ice",
+	Width = 910,
+	Height = 585,
+	Transparency = 0.06,
 	MenuScale = 1.0,
 	Blur = true,
 	BlurSize = 10,
 	Snowfall = true,
 	Garland = true,
-	GarlandMode = "Wave",
+	GarlandMode = "Wave", -- "Wave", "Rainbow", "Blink", "Gold"
 	Ornaments = true,
 	ButtonSounds = true,
-	SoundVolume = 0.6,
+	SoundVolume = 0.55,
 	CompactMode = false,
 	Notifications = true,
 }
-local CONFIG_DEFAULTS = table.clone(CONFIG)
+local CONFIG_DEFAULTS = shallowClone(CONFIG)
 
 local currentAccent = ACCENTS[1]
 local accentHooks = {}
@@ -149,6 +177,7 @@ local function setAccent(name)
 end
 
 local state = {
+	unloaded = false,
 	onClose = {},
 	connections = {},
 	uiRefreshers = {},
@@ -167,13 +196,12 @@ local CTX = {
 	onEnemyHit = nil,
 	onEnemyKill = nil,
 	onConfigChanged = nil,
+	inMatch = false,
 	hitFlashUntil = setmetatable({}, { __mode = "k" }),
 }
 
 local function trackConn(conn)
-	if conn then
-		table.insert(state.connections, conn)
-	end
+	if conn then table.insert(state.connections, conn) end
 	return conn
 end
 
@@ -184,7 +212,7 @@ local function applyFont(inst, weight)
 		elseif weight == "Bold" then w = Enum.FontWeight.Bold
 		elseif weight == "SemiBold" then w = Enum.FontWeight.SemiBold
 		end
-		inst.FontFace = Font.new("rbxasset://fonts/families/Nunito.json", w, Enum.FontStyle.Normal)
+		inst.FontFace = Font.new("rbxasset://fonts/families/GothamSSm.json", w, Enum.FontStyle.Normal)
 	end)
 	if not ok then
 		inst.Font = (weight == "Bold" or weight == "ExtraBold") and Enum.Font.GothamBold or Enum.Font.GothamMedium
@@ -193,16 +221,12 @@ end
 
 local function create(className, props)
 	local inst = Instance.new(className)
-	if inst:IsA("GuiObject") then
-		inst.BorderSizePixel = 0
-	end
+	if inst:IsA("GuiObject") then inst.BorderSizePixel = 0 end
 	local parent = props.Parent
 	local weight = props._Weight
 	props.Parent = nil
 	props._Weight = nil
-	for k, v in pairs(props) do
-		inst[k] = v
-	end
+	for k, v in pairs(props) do inst[k] = v end
 	if weight and (inst:IsA("TextLabel") or inst:IsA("TextButton") or inst:IsA("TextBox")) then
 		applyFont(inst, weight)
 	end
@@ -228,7 +252,7 @@ local function stroke(parent, color, thickness, transparency)
 	return create("UIStroke", {
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 		Color = color or PALETTE.Border,
-		Thickness = thickness or 1.5,
+		Thickness = thickness or 1.4,
 		Transparency = transparency or 0,
 		Parent = parent,
 	})
@@ -247,7 +271,7 @@ end
 local function label(props)
 	props.BackgroundTransparency = 1
 	props.TextColor3 = props.TextColor3 or PALETTE.Text
-	props.TextSize = props.TextSize or 14
+	props.TextSize = props.TextSize or 13
 	props.TextXAlignment = props.TextXAlignment or Enum.TextXAlignment.Left
 	props._Weight = props._Weight or "SemiBold"
 	return create("TextLabel", props)
@@ -261,7 +285,20 @@ local function isMove(input)
 	return input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch
 end
 
-local GUI_NAME = "SnowHub_NewYear_v10"
+-- [[ НАДЁЖНЫЙ ДЕТЕКТОР ТЕЛЕФОНА (НЕ ПУТАЕТ ANDROID С ПК) ]]
+local function detectMobile()
+	if playerGui:FindFirstChild("TouchGui") ~= nil then return true end
+	if UserInputService.TouchEnabled and (UserInputService.AccelerometerEnabled or UserInputService.GyroscopeEnabled) then
+		return true
+	end
+	if UserInputService.TouchEnabled and not UserInputService.MouseEnabled then
+		return true
+	end
+	return false
+end
+local initialMobile = detectMobile()
+
+local GUI_NAME = "KlyrixSnow_v11"
 
 local function getSafeGuiParent()
 	local okHui, hui = pcall(function() return gethui and gethui() end)
@@ -272,13 +309,13 @@ local function getSafeGuiParent()
 end
 local guiParent = getSafeGuiParent()
 
-for _, oldName in ipairs({ GUI_NAME, "SnowHub_NewYear_v9", "SnowHub_Unique_v8", "SnowHub_v7.1", "AimHud", "AimESP" }) do
+for _, oldName in ipairs({ GUI_NAME, "SnowHub_NewYear_v10", "SnowHub_NewYear_v9", "SnowHub_Unique_v8", "AimHud", "AimESP" }) do
 	local found = guiParent:FindFirstChild(oldName) or playerGui:FindFirstChild(oldName)
 	if found then pcall(function() found:Destroy() end) end
 	local oldBlur = Lighting:FindFirstChild(oldName .. "_Blur")
 	if oldBlur then pcall(function() oldBlur:Destroy() end) end
 end
-local oldCos = workspace:FindFirstChild("SnowHubCosmetics")
+local oldCos = workspace:FindFirstChild("KlyrixSnowCosmetics") or workspace:FindFirstChild("SnowHubCosmetics")
 if oldCos then pcall(function() oldCos:Destroy() end) end
 
 local gui = create("ScreenGui", {
@@ -292,15 +329,33 @@ local gui = create("ScreenGui", {
 pcall(function() gui.ScreenInsets = Enum.ScreenInsets.None end)
 
 local blur = create("BlurEffect", { Name = GUI_NAME .. "_Blur", Size = 0, Parent = Lighting })
-gui.Destroying:Connect(function()
+
+local function fullUnload()
+	if state.unloaded then return end
+	state.unloaded = true
 	pcall(function() blur:Destroy() end)
 	for _, conn in ipairs(state.connections) do
 		pcall(function() conn:Disconnect() end)
 	end
+	table.clear(state.connections)
 	for _, cleanup in ipairs(state.onClose) do
 		pcall(cleanup)
 	end
-end)
+	table.clear(state.onClose)
+	pcall(function()
+		if gui and gui.Parent then gui:Destroy() end
+	end)
+	if env.SNOWHUB_ACTIVE and env.SNOWHUB_ACTIVE.Unload == fullUnload then
+		env.SNOWHUB_ACTIVE = nil
+	end
+end
+
+env.SNOWHUB_ACTIVE = {
+	JobId = game.JobId,
+	Unload = fullUnload,
+}
+
+gui.Destroying:Connect(fullUnload)
 
 local function playClick(pitch)
 	if not CONFIG.ButtonSounds or state.allHidden or CONFIG.SoundVolume <= 0 then return end
@@ -308,10 +363,10 @@ local function playClick(pitch)
 		local s = Instance.new("Sound")
 		s.SoundId = "rbxassetid://6895079853"
 		s.Volume = CONFIG.SoundVolume * 0.35
-		s.PlaybackSpeed = pitch or 1.05
+		s.PlaybackSpeed = pitch or 1.08
 		s.Parent = gui
 		s:Play()
-		Debris:AddItem(s, 0.5)
+		Debris:AddItem(s, 0.45)
 	end)
 end
 
@@ -346,7 +401,7 @@ local function notify(title, text, duration)
 	})
 	local toast = create("TextButton", {
 		Position = UDim2.fromOffset(320, 0),
-		Size = UDim2.new(1, 0, 0, 62),
+		Size = UDim2.new(1, 0, 0, 60),
 		BackgroundColor3 = PALETTE.Window,
 		BackgroundTransparency = 0.04,
 		AutoButtonColor = false,
@@ -354,34 +409,34 @@ local function notify(title, text, duration)
 		Parent = wrap,
 	})
 	corner(toast, 14)
-	stroke(toast, currentAccent.Color, 1.8, 0.15)
+	stroke(toast, currentAccent.Color, 1.6, 0.15)
 
 	label({
 		Position = UDim2.fromOffset(14, 9),
 		Size = UDim2.new(1, -28, 0, 18),
 		Text = "❄ " .. title,
-		TextSize = 14,
+		TextSize = 13,
 		TextColor3 = PALETTE.Title,
 		_Weight = "ExtraBold",
 		Parent = toast,
 	})
 	label({
-		Position = UDim2.fromOffset(14, 30),
+		Position = UDim2.fromOffset(14, 29),
 		Size = UDim2.new(1, -28, 0, 16),
 		Text = text,
-		TextSize = 12,
+		TextSize = 11,
 		TextColor3 = PALETTE.SubText,
 		Parent = toast,
 	})
 
-	tween(wrap, 0.28, { Size = UDim2.new(1, 0, 0, 62) })
-	tween(toast, 0.4, { Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Back)
+	tween(wrap, 0.25, { Size = UDim2.new(1, 0, 0, 60) })
+	tween(toast, 0.36, { Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Back)
 
 	local closed = false
 	local function close()
 		if closed then return end
 		closed = true
-		local anim = tween(toast, 0.3, { Position = UDim2.fromOffset(320, 0) }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+		local anim = tween(toast, 0.26, { Position = UDim2.fromOffset(320, 0) }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
 		anim.Completed:Connect(function()
 			if wrap.Parent then wrap:Destroy() end
 		end)
@@ -390,7 +445,7 @@ local function notify(title, text, duration)
 	task.delay(duration, close)
 end
 
--- [[ ГЛАВНОЕ ОКНО С НОВОГОДНИМИ УКРАШЕНИЯМИ ]]
+-- [[ ГЛАВНОЕ ОКНО KLYRIX × NEW YEAR ]]
 local holder = create("Frame", {
 	Name = "Holder",
 	AnchorPoint = Vector2.new(0.5, 0.5),
@@ -412,8 +467,8 @@ local window = create("Frame", {
 })
 local popScale = create("UIScale", { Scale = 0, Parent = window })
 
-local TOP_H = 88
-local SIDEBAR_W = 190
+local TOP_H = 86
+local SIDEBAR_W = 196
 
 local main = create("Frame", {
 	Name = "Main",
@@ -425,21 +480,33 @@ local main = create("Frame", {
 	ZIndex = 2,
 	Parent = window,
 })
-corner(main, 24)
-local mainStroke = stroke(main, PALETTE.Ice, 2.2, 0.15)
+corner(main, 22)
+local mainStroke = stroke(main, PALETTE.Ice, 2.2, 0.12)
 local borderGrad = create("UIGradient", {
 	Color = ColorSequence.new({
 		ColorSequenceKeypoint.new(0, PALETTE.Ice),
-		ColorSequenceKeypoint.new(0.35, PALETTE.Border),
-		ColorSequenceKeypoint.new(0.7, PALETTE.White),
+		ColorSequenceKeypoint.new(0.3, PALETTE.Border),
+		ColorSequenceKeypoint.new(0.65, PALETTE.White),
 		ColorSequenceKeypoint.new(1, PALETTE.Ice),
 	}),
 	Parent = mainStroke,
 })
 
+-- Мягкий верхний градиент ночного неба внутри Klyrix-окна
+create("UIGradient", {
+	Rotation = 90,
+	Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(20, 32, 56)),
+		ColorSequenceKeypoint.new(0.25, PALETTE.Window),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(9, 13, 22)),
+	}),
+	Parent = main,
+})
+
+-- FreeMouse: Modal включается ТОЛЬКО на ПК, на телефоне всегда выключен
 state.freeMouse = create("TextButton", {
 	Name = "FreeMouse",
-	Modal = true,
+	Modal = false,
 	Visible = false,
 	Size = UDim2.fromOffset(1, 1),
 	BackgroundTransparency = 1,
@@ -448,7 +515,7 @@ state.freeMouse = create("TextButton", {
 	Parent = main,
 })
 
--- [[ ЖИВОЙ СНЕГОПАД В ОКНЕ ]]
+-- [[ СНЕГОПАД С ПАРАЛЛАКСОМ ]]
 local snowLayer = create("Frame", {
 	Name = "SnowLayer",
 	Size = UDim2.fromScale(1, 1),
@@ -461,10 +528,10 @@ local snowLayer = create("Frame", {
 
 local snowflakes = {}
 do
-	local glyphs = { "❄", "❅", "❆", "•" }
-	for _ = 1, 26 do
+	local glyphs = { "❄", "❅", "❆", "✦" }
+	for _ = 1, 28 do
 		local depth = math.random(1, 3)
-		local sz = 8 + depth * 4
+		local sz = 7 + depth * 4
 		local flake = create("TextLabel", {
 			Position = UDim2.fromScale(math.random(), math.random()),
 			Size = UDim2.fromOffset(sz, sz),
@@ -472,26 +539,26 @@ do
 			Text = glyphs[math.random(1, #glyphs)],
 			TextSize = sz,
 			TextColor3 = PALETTE.Title,
-			TextTransparency = 0.25 + (3 - depth) * 0.2,
+			TextTransparency = 0.22 + (3 - depth) * 0.22,
 			Parent = snowLayer,
 		})
 		table.insert(snowflakes, {
 			Inst = flake,
 			X = flake.Position.X.Scale,
 			Y = flake.Position.Y.Scale,
-			SpeedY = (0.03 + depth * 0.022),
-			Drift = (0.008 + depth * 0.007),
-			RotSpeed = math.random(-35, 35),
+			SpeedY = 0.028 + depth * 0.02,
+			Drift = 0.008 + depth * 0.006,
+			RotSpeed = math.random(-38, 38),
 			Phase = math.random() * 6.28,
 		})
 	end
 end
 
--- [[ ГИРЛЯНДА, СОСУЛЬКИ И ЁЛОЧНЫЕ ШАРЫ ]]
+-- [[ НОВОГОДНИЙ ДЕКОР: СУГРОБЫ, ХВОЙНЫЕ ВЕТКИ, СОСУЛЬКИ, ГИРЛЯНДА, ШАРЫ ]]
 local garlandFrame = create("Frame", {
 	Name = "Garland",
 	Position = UDim2.fromOffset(0, 0),
-	Size = UDim2.new(1, 0, 0, 48),
+	Size = UDim2.new(1, 0, 0, 52),
 	BackgroundTransparency = 1,
 	ZIndex = 6,
 	Visible = CONFIG.Garland,
@@ -501,13 +568,184 @@ local garlandFrame = create("Frame", {
 local ornamentLayer = create("Frame", {
 	Name = "Ornaments",
 	Position = UDim2.fromOffset(0, 0),
-	Size = UDim2.new(1, 0, 0, 140),
+	Size = UDim2.new(1, 0, 0, 150),
 	BackgroundTransparency = 1,
 	ZIndex = 7,
 	Visible = CONFIG.Ornaments,
 	Parent = main,
 })
 
+-- Сугробы по верху окна + сосульки + хвойные ветки с ягодами + объёмные ёлочные шары
+local baubles = {}
+do
+	-- Мягкие снежные сугробы вдоль верхней кромки
+	local drifts = {
+		{ X = 0.04, W = 120, H = 18 }, { X = 0.16, W = 150, H = 14 },
+		{ X = 0.30, W = 130, H = 17 }, { X = 0.45, W = 160, H = 15 },
+		{ X = 0.62, W = 140, H = 18 }, { X = 0.78, W = 150, H = 14 },
+		{ X = 0.93, W = 120, H = 18 },
+	}
+	for _, dr in ipairs(drifts) do
+		local snowCap = create("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(dr.X, 0, 0, 2),
+			Size = UDim2.fromOffset(dr.W, dr.H),
+			BackgroundColor3 = PALETTE.White,
+			BackgroundTransparency = 0.12,
+			ZIndex = 6,
+			Parent = ornamentLayer,
+		})
+		round(snowCap)
+		create("UIGradient", {
+			Rotation = 90,
+			Color = ColorSequence.new(PALETTE.White, PALETTE.Ice),
+			Parent = snowCap,
+		})
+	end
+
+	-- Хвойные ветки и красные ягоды в верхних углах
+	local function addPineCorner(isRight)
+		local sign = isRight and -1 or 1
+		local baseX = isRight and 1 or 0
+		for i = 1, 5 do
+			local leaf = create("Frame", {
+				AnchorPoint = Vector2.new(isRight and 1 or 0, 0.5),
+				Position = UDim2.new(baseX, sign * (4 + i * 7), 0, 8 + i * 4),
+				Size = UDim2.fromOffset(38 - i * 3, 9),
+				Rotation = sign * (14 + i * 11),
+				BackgroundColor3 = (i % 2 == 0) and PALETTE.Pine or PALETTE.PineDark,
+				ZIndex = 7,
+				Parent = ornamentLayer,
+			})
+			round(leaf)
+		end
+		-- Гроздь из 3 красных ягод с бликами
+		local berryOffsets = { { 18, 16 }, { 26, 20 }, { 20, 25 } }
+		for _, bo in ipairs(berryOffsets) do
+			local berry = create("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.new(baseX, sign * bo[1], 0, bo[2]),
+				Size = UDim2.fromOffset(8, 8),
+				BackgroundColor3 = PALETTE.Red,
+				ZIndex = 8,
+				Parent = ornamentLayer,
+			})
+			round(berry)
+			local dot = create("Frame", {
+				Position = UDim2.fromScale(0.22, 0.2),
+				Size = UDim2.fromOffset(2, 2),
+				BackgroundColor3 = PALETTE.White,
+				ZIndex = 9,
+				Parent = berry,
+			})
+			round(dot)
+		end
+	end
+	addPineCorner(false)
+	addPineCorner(true)
+
+	-- Ледяные сосульки
+	local icicleXs = { 0.08, 0.14, 0.23, 0.34, 0.44, 0.53, 0.65, 0.74, 0.84, 0.91 }
+	for i, xs in ipairs(icicleXs) do
+		local h = 12 + ((i * 9) % 16)
+		local ic = create("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(xs, 0, 0, 6),
+			Size = UDim2.fromOffset(5, h),
+			BackgroundColor3 = PALETTE.Ice,
+			BackgroundTransparency = 0.28,
+			ZIndex = 7,
+			Parent = ornamentLayer,
+		})
+		round(ic)
+		create("UIGradient", {
+			Rotation = 90,
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.1),
+				NumberSequenceKeypoint.new(1, 0.9),
+			}),
+			Parent = ic,
+		})
+	end
+
+	-- Объёмные ёлочные игрушки на золотых ниточках с узорами и физикой покачивания
+	local toyDefs = {
+		{ X = 0.045, Len = 36, Size = 24, Top = Color3.fromRGB(255, 118, 128), Bot = Color3.fromRGB(155, 22, 34), Glyph = "❄", Phase = 0.2 },
+		{ X = 0.575, Len = 24, Size = 20, Top = Color3.fromRGB(255, 232, 136), Bot = Color3.fromRGB(178, 122, 18), Glyph = "★", Phase = 1.7 },
+		{ X = 0.815, Len = 32, Size = 22, Top = Color3.fromRGB(130, 224, 255), Bot = Color3.fromRGB(28, 102, 186), Glyph = "✦", Phase = 3.1 },
+		{ X = 0.955, Len = 38, Size = 22, Top = Color3.fromRGB(115, 240, 175), Bot = Color3.fromRGB(22, 118, 72), Glyph = "❅", Phase = 4.4 },
+	}
+	for _, td in ipairs(toyDefs) do
+		local pivot = create("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(td.X, 0, 0, 4),
+			Size = UDim2.fromOffset(6, td.Len + td.Size + 10),
+			BackgroundTransparency = 1,
+			ZIndex = 7,
+			Parent = ornamentLayer,
+		})
+		-- Ниточка
+		create("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.fromScale(0.5, 0),
+			Size = UDim2.fromOffset(1.5, td.Len),
+			BackgroundColor3 = PALETTE.Gold,
+			BackgroundTransparency = 0.2,
+			Parent = pivot,
+		})
+		-- Золотой колпачок
+		local cap = create("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, 0, 0, td.Len - 2),
+			Size = UDim2.fromOffset(9, 6),
+			BackgroundColor3 = PALETTE.Gold,
+			ZIndex = 8,
+			Parent = pivot,
+		})
+		corner(cap, 2)
+		-- Шар
+		local ball = create("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, 0, 0, td.Len + 3),
+			Size = UDim2.fromOffset(td.Size, td.Size),
+			BackgroundColor3 = PALETTE.White,
+			ZIndex = 8,
+			Parent = pivot,
+		})
+		round(ball)
+		create("UIGradient", {
+			Rotation = 45,
+			Color = ColorSequence.new(td.Top, td.Bot),
+			Parent = ball,
+		})
+		stroke(ball, PALETTE.White, 1.1, 0.55)
+		-- Узор на шаре
+		label({
+			Size = UDim2.fromScale(1, 1),
+			Text = td.Glyph,
+			TextSize = math.floor(td.Size * 0.52),
+			TextColor3 = PALETTE.White,
+			TextTransparency = 0.28,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			ZIndex = 9,
+			Parent = ball,
+		})
+		-- Блик
+		local shine = create("Frame", {
+			Position = UDim2.fromScale(0.18, 0.16),
+			Size = UDim2.fromScale(0.26, 0.26),
+			BackgroundColor3 = PALETTE.White,
+			BackgroundTransparency = 0.3,
+			ZIndex = 10,
+			Parent = ball,
+		})
+		round(shine)
+
+		table.insert(baubles, { Pivot = pivot, Phase = td.Phase, Angle = 0 })
+	end
+end
+
+-- Гирлянда
 local garlandBulbs = {}
 do
 	local arches = 8
@@ -516,14 +754,13 @@ do
 	local segSteps = 7
 
 	local function bezierY(t)
-		return ((1 - t) ^ 2) * 7 + 2 * (1 - t) * t * 33 + (t ^ 2) * 7
+		return ((1 - t) ^ 2) * 8 + 2 * (1 - t) * t * 34 + (t ^ 2) * 8
 	end
 
 	for a = 0, arches - 1 do
 		local xStart = a * archW
 		for s = 0, segSteps - 1 do
-			local t1 = s / segSteps
-			local t2 = (s + 1) / segSteps
+			local t1, t2 = s / segSteps, (s + 1) / segSteps
 			local p1 = Vector2.new(xStart + t1 * archW, bezierY(t1))
 			local p2 = Vector2.new(xStart + t2 * archW, bezierY(t2))
 			local mid = (p1 + p2) * 0.5
@@ -534,7 +771,7 @@ do
 				Position = UDim2.new(mid.X / CONFIG.Width, 0, 0, mid.Y),
 				Size = UDim2.fromOffset(diff.Magnitude + 1.5, 3),
 				Rotation = math.deg(math.atan2(diff.Y, diff.X)),
-				BackgroundColor3 = PALETTE.Green,
+				BackgroundColor3 = PALETTE.Pine,
 				ZIndex = 6,
 				Parent = garlandFrame,
 			})
@@ -546,8 +783,8 @@ do
 
 		local outerHalo = create("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(bx, 0, 0, 24),
-			Size = UDim2.fromOffset(26, 26),
+			Position = UDim2.new(bx, 0, 0, 25),
+			Size = UDim2.fromOffset(28, 28),
 			BackgroundColor3 = col,
 			BackgroundTransparency = 0.78,
 			ZIndex = 6,
@@ -557,10 +794,10 @@ do
 
 		local halo = create("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(bx, 0, 0, 24),
+			Position = UDim2.new(bx, 0, 0, 25),
 			Size = UDim2.fromOffset(18, 18),
 			BackgroundColor3 = col,
-			BackgroundTransparency = 0.6,
+			BackgroundTransparency = 0.58,
 			ZIndex = 6,
 			Parent = garlandFrame,
 		})
@@ -568,7 +805,7 @@ do
 
 		local bulb = create("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(bx, 0, 0, 24),
+			Position = UDim2.new(bx, 0, 0, 25),
 			Size = UDim2.fromOffset(11, 11),
 			BackgroundColor3 = col,
 			ZIndex = 7,
@@ -580,131 +817,56 @@ do
 	end
 end
 
-local baubles = {}
-do
-	local icicleXs = { 0.06, 0.11, 0.19, 0.28, 0.41, 0.54, 0.67, 0.76, 0.85, 0.93 }
-	for i, xScale in ipairs(icicleXs) do
-		local h = 10 + ((i * 7) % 14)
-		local ic = create("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.new(xScale, 0, 0, 0),
-			Size = UDim2.fromOffset(5, h),
-			BackgroundColor3 = PALETTE.Ice,
-			BackgroundTransparency = 0.35,
-			ZIndex = 7,
-			Parent = ornamentLayer,
-		})
-		round(ic)
-		create("UIGradient", {
-			Rotation = 90,
-			Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 0.15),
-				NumberSequenceKeypoint.new(1, 0.85),
-			}),
-			Parent = ic,
-		})
-	end
-
-	local toyDefs = {
-		{ X = 0.035, Len = 32, Size = 22, TopCol = Color3.fromRGB(255, 115, 120), BotCol = Color3.fromRGB(165, 25, 35), Phase = 0.2 },
-		{ X = 0.585, Len = 22, Size = 18, TopCol = Color3.fromRGB(255, 228, 130), BotCol = Color3.fromRGB(185, 128, 20), Phase = 1.6 },
-		{ X = 0.825, Len = 28, Size = 20, TopCol = Color3.fromRGB(130, 220, 255), BotCol = Color3.fromRGB(32, 110, 190), Phase = 3.1 },
-	}
-	for _, td in ipairs(toyDefs) do
-		local pivot = create("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.new(td.X, 0, 0, 2),
-			Size = UDim2.fromOffset(4, td.Len + td.Size + 8),
-			BackgroundTransparency = 1,
-			ZIndex = 7,
-			Parent = ornamentLayer,
-		})
-		create("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.fromScale(0.5, 0),
-			Size = UDim2.fromOffset(1.5, td.Len),
-			BackgroundColor3 = PALETTE.Gold,
-			BackgroundTransparency = 0.25,
-			Parent = pivot,
-		})
-		local cap = create("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.new(0.5, 0, 0, td.Len - 2),
-			Size = UDim2.fromOffset(8, 5),
-			BackgroundColor3 = PALETTE.Gold,
-			ZIndex = 8,
-			Parent = pivot,
-		})
-		corner(cap, 2)
-		local ball = create("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.new(0.5, 0, 0, td.Len + 2),
-			Size = UDim2.fromOffset(td.Size, td.Size),
-			BackgroundColor3 = PALETTE.White,
-			ZIndex = 8,
-			Parent = pivot,
-		})
-		round(ball)
-		create("UIGradient", {
-			Rotation = 45,
-			Color = ColorSequence.new(td.TopCol, td.BotCol),
-			Parent = ball,
-		})
-		stroke(ball, PALETTE.White, 1, 0.65)
-		local shine = create("Frame", {
-			Position = UDim2.fromScale(0.22, 0.18),
-			Size = UDim2.fromScale(0.28, 0.28),
-			BackgroundColor3 = PALETTE.White,
-			BackgroundTransparency = 0.35,
-			ZIndex = 9,
-			Parent = ball,
-		})
-		round(shine)
-
-		table.insert(baubles, { Pivot = pivot, Phase = td.Phase, Angle = 0 })
-	end
-end
-
--- [[ ШАПКА ОКНА ]]
+-- [[ ШАПКА ОКНА KLYRIX ]]
 local topBar = create("Frame", {
 	Name = "TopBar",
 	Position = UDim2.fromOffset(0, 38),
-	Size = UDim2.new(1, 0, 0, 50),
+	Size = UDim2.new(1, 0, 0, 48),
 	BackgroundTransparency = 1,
 	ZIndex = 5,
 	Parent = main,
 })
 
 local titleRow = create("Frame", {
-	Position = UDim2.fromOffset(42, 0),
-	Size = UDim2.new(0, 480, 1, 0),
+	Position = UDim2.fromOffset(58, 0),
+	Size = UDim2.new(0, 560, 1, 0),
 	BackgroundTransparency = 1,
 	Parent = topBar,
 })
 create("UIListLayout", {
 	FillDirection = Enum.FillDirection.Horizontal,
 	VerticalAlignment = Enum.VerticalAlignment.Center,
-	Padding = UDim.new(0, 10),
+	Padding = UDim.new(0, 9),
 	SortOrder = Enum.SortOrder.LayoutOrder,
 	Parent = titleRow,
 })
 
-label({
-	Size = UDim2.fromOffset(30, 30),
-	Text = "❄",
-	TextSize = 26,
-	TextColor3 = PALETTE.Title,
-	TextXAlignment = Enum.TextXAlignment.Center,
-	_Weight = "ExtraBold",
+local logoBadge = create("Frame", {
+	Size = UDim2.fromOffset(32, 32),
+	BackgroundColor3 = currentAccent.Button,
 	LayoutOrder = 1,
 	Parent = titleRow,
+})
+corner(logoBadge, 10)
+onAccent(function(inst)
+	if inst then logoBadge.BackgroundColor3 = currentAccent.Button
+	else tween(logoBadge, 0.25, { BackgroundColor3 = currentAccent.Button }) end
+end)
+label({
+	Size = UDim2.fromScale(1, 1),
+	Text = "❄",
+	TextSize = 20,
+	TextColor3 = PALETTE.White,
+	TextXAlignment = Enum.TextXAlignment.Center,
+	_Weight = "ExtraBold",
+	Parent = logoBadge,
 })
 
 label({
 	Size = UDim2.fromOffset(0, 28),
 	AutomaticSize = Enum.AutomaticSize.X,
 	Text = CONFIG.Title,
-	TextSize = 20,
+	TextSize = 19,
 	TextColor3 = PALETTE.Text,
 	_Weight = "ExtraBold",
 	LayoutOrder = 2,
@@ -749,70 +911,140 @@ local statusLabel = label({
 	Parent = statusPill,
 })
 
+local statePill = create("Frame", {
+	Size = UDim2.fromOffset(0, 22),
+	AutomaticSize = Enum.AutomaticSize.X,
+	BackgroundColor3 = PALETTE.Btn,
+	LayoutOrder = 5,
+	Parent = titleRow,
+})
+round(statePill)
+padding(statePill, 0, 10, 0, 10)
+local matchStateLbl = label({
+	Size = UDim2.fromScale(0, 1),
+	AutomaticSize = Enum.AutomaticSize.X,
+	Text = "ЛОББИ",
+	TextSize = 11,
+	TextColor3 = PALETTE.Ice,
+	_Weight = "ExtraBold",
+	Parent = statePill,
+})
+
 local hoveringTopBtn = false
 local function makeTopBtn(text, offsetRight)
 	local b = create("TextButton", {
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, offsetRight, 0.5, 0),
-		Size = UDim2.fromOffset(38, 38),
+		Size = UDim2.fromOffset(34, 34),
 		BackgroundColor3 = PALETTE.Btn,
 		AutoButtonColor = false,
 		Text = text,
-		TextSize = 18,
+		TextSize = 16,
 		TextColor3 = PALETTE.Text,
 		_Weight = "ExtraBold",
 		Parent = topBar,
 	})
-	corner(b, 12)
+	corner(b, 10)
+	stroke(b, PALETTE.CardStroke, 1.1, 0.2)
 	b.MouseEnter:Connect(function()
 		hoveringTopBtn = true
-		tween(b, 0.18, { BackgroundColor3 = PALETTE.Border })
+		tween(b, 0.16, { BackgroundColor3 = PALETTE.Border })
 	end)
 	b.MouseLeave:Connect(function()
 		hoveringTopBtn = false
-		tween(b, 0.18, { BackgroundColor3 = PALETTE.Btn })
+		tween(b, 0.16, { BackgroundColor3 = PALETTE.Btn })
 	end)
 	return b
 end
 
-local closeButton = makeTopBtn("×", -24)
-local minimizeButton = makeTopBtn("—", -70)
+local closeButton = makeTopBtn("×", -22)
+local minimizeButton = makeTopBtn("—", -64)
 
--- [[ ОСНОВНОЕ ТЕЛО ОКНА ]]
+-- [[ ТЕЛО ОКНА KLYRIX (САЙДБАР + ПРОФИЛЬ ВНИЗУ + КОНТЕНТ) ]]
 local body = create("Frame", {
 	Name = "Body",
-	Position = UDim2.fromOffset(0, TOP_H + 6),
-	Size = UDim2.new(1, 0, 1, -(TOP_H + 6)),
+	Position = UDim2.fromOffset(0, TOP_H + 4),
+	Size = UDim2.new(1, 0, 1, -(TOP_H + 4)),
 	BackgroundTransparency = 1,
 	ZIndex = 4,
 	Parent = main,
 })
-padding(body, 0, 24, 18, 24)
+padding(body, 0, 22, 16, 22)
+
+local sidebarWrap = create("Frame", {
+	Name = "SidebarWrap",
+	Size = UDim2.new(0, SIDEBAR_W, 1, 0),
+	BackgroundColor3 = PALETTE.Sidebar,
+	BackgroundTransparency = 0.25,
+	Parent = body,
+})
+corner(sidebarWrap, 16)
+stroke(sidebarWrap, PALETTE.CardStroke, 1.2, 0.2)
+padding(sidebarWrap, 10, 10, 10, 10)
 
 local sidebar = create("Frame", {
 	Name = "Sidebar",
-	Size = UDim2.new(0, SIDEBAR_W, 1, 0),
+	Size = UDim2.new(1, 0, 1, -56),
 	BackgroundTransparency = 1,
-	Parent = body,
+	Parent = sidebarWrap,
 })
 create("UIListLayout", {
-	Padding = UDim.new(0, 6),
+	Padding = UDim.new(0, 5),
 	SortOrder = Enum.SortOrder.LayoutOrder,
 	Parent = sidebar,
 })
 
+-- Мини-карточка профиля внизу сайдбара (как в Klyrix)
+local miniProf = create("Frame", {
+	AnchorPoint = Vector2.new(0, 1),
+	Position = UDim2.fromScale(0, 1),
+	Size = UDim2.new(1, 0, 0, 48),
+	BackgroundColor3 = PALETTE.Card,
+	Parent = sidebarWrap,
+})
+corner(miniProf, 12)
+stroke(miniProf, PALETTE.CardStroke, 1, 0.3)
+local miniAv = create("ImageLabel", {
+	AnchorPoint = Vector2.new(0, 0.5),
+	Position = UDim2.new(0, 7, 0.5, 0),
+	Size = UDim2.fromOffset(32, 32),
+	BackgroundColor3 = PALETTE.Btn,
+	Image = ("rbxthumb://type=AvatarHeadShot&id=%d&w=100&h=100"):format(player.UserId),
+	Parent = miniProf,
+})
+round(miniAv)
+stroke(miniAv, PALETTE.Gold, 1.4, 0.15)
+label({
+	Position = UDim2.fromOffset(46, 7),
+	Size = UDim2.new(1, -52, 0, 16),
+	Text = player.DisplayName,
+	TextSize = 12,
+	TextColor3 = PALETTE.Title,
+	TextTruncate = Enum.TextTruncate.AtEnd,
+	_Weight = "ExtraBold",
+	Parent = miniProf,
+})
+local miniDevLbl = label({
+	Position = UDim2.fromOffset(46, 24),
+	Size = UDim2.new(1, -52, 0, 14),
+	Text = initialMobile and "Mobile • Rivals" or "PC • Rivals",
+	TextSize = 10,
+	TextColor3 = PALETTE.SubText,
+	Parent = miniProf,
+})
+
 local rightArea = create("Frame", {
 	Name = "RightArea",
-	Position = UDim2.fromOffset(SIDEBAR_W + 18, 0),
-	Size = UDim2.new(1, -(SIDEBAR_W + 18), 1, 0),
+	Position = UDim2.fromOffset(SIDEBAR_W + 16, 0),
+	Size = UDim2.new(1, -(SIDEBAR_W + 16), 1, 0),
 	BackgroundTransparency = 1,
 	Parent = body,
 })
 
-local FOOTER_H = 48
+local FOOTER_H = 46
 local pagesHolder = create("Frame", {
 	Name = "Pages",
-	Size = UDim2.new(1, 0, 1, -(FOOTER_H + 12)),
+	Size = UDim2.new(1, 0, 1, -(FOOTER_H + 10)),
 	BackgroundTransparency = 1,
 	ClipsDescendants = true,
 	Parent = rightArea,
@@ -828,7 +1060,7 @@ local footer = create("Frame", {
 })
 
 local accentRow = create("Frame", {
-	Size = UDim2.new(0, 320, 1, 0),
+	Size = UDim2.new(0, 310, 1, 0),
 	BackgroundTransparency = 1,
 	Parent = footer,
 })
@@ -843,8 +1075,8 @@ create("UIListLayout", {
 label({
 	Size = UDim2.fromOffset(0, 20),
 	AutomaticSize = Enum.AutomaticSize.X,
-	Text = "Цвет акцента",
-	TextSize = 13,
+	Text = "Акцент",
+	TextSize = 12,
 	TextColor3 = PALETTE.SubText,
 	LayoutOrder = 1,
 	Parent = accentRow,
@@ -853,7 +1085,7 @@ label({
 local accentButtons = {}
 for idx, acc in ipairs(ACCENTS) do
 	local circleBtn = create("TextButton", {
-		Size = UDim2.fromOffset(34, 34),
+		Size = UDim2.fromOffset(30, 30),
 		BackgroundColor3 = acc.Color,
 		AutoButtonColor = false,
 		Text = "",
@@ -861,7 +1093,7 @@ for idx, acc in ipairs(ACCENTS) do
 		Parent = accentRow,
 	})
 	round(circleBtn)
-	local s = stroke(circleBtn, PALETTE.White, 2.5, acc.Name == CONFIG.Accent and 0 or 1)
+	local s = stroke(circleBtn, PALETTE.White, 2.2, acc.Name == CONFIG.Accent and 0 or 1)
 	table.insert(accentButtons, { Name = acc.Name, Stroke = s })
 	circleBtn.MouseButton1Click:Connect(function()
 		playClick(1.1)
@@ -873,50 +1105,43 @@ end
 onAccent(function(instant)
 	for _, b in ipairs(accentButtons) do
 		local active = b.Name == currentAccent.Name
-		if instant then
-			b.Stroke.Transparency = active and 0 or 1
-		else
-			tween(b.Stroke, 0.2, { Transparency = active and 0 or 1 })
-		end
+		if instant then b.Stroke.Transparency = active and 0 or 1
+		else tween(b.Stroke, 0.2, { Transparency = active and 0 or 1 }) end
 	end
 end)
 
 local saveBtn = create("TextButton", {
 	AnchorPoint = Vector2.new(1, 0.5),
 	Position = UDim2.new(1, 0, 0.5, 0),
-	Size = UDim2.fromOffset(124, 42),
+	Size = UDim2.fromOffset(118, 38),
 	BackgroundColor3 = currentAccent.Button,
 	AutoButtonColor = false,
 	Text = "Сохранить",
-	TextSize = 14,
+	TextSize = 13,
 	TextColor3 = PALETTE.White,
 	_Weight = "ExtraBold",
 	Parent = footer,
 })
-corner(saveBtn, 14)
+corner(saveBtn, 12)
 onAccent(function(instant)
-	if instant then
-		saveBtn.BackgroundColor3 = currentAccent.Button
-	else
-		tween(saveBtn, 0.25, { BackgroundColor3 = currentAccent.Button })
-	end
+	if instant then saveBtn.BackgroundColor3 = currentAccent.Button
+	else tween(saveBtn, 0.25, { BackgroundColor3 = currentAccent.Button }) end
 end)
 
 local resetBtn = create("TextButton", {
 	AnchorPoint = Vector2.new(1, 0.5),
-	Position = UDim2.new(1, -134, 0.5, 0),
-	Size = UDim2.fromOffset(112, 42),
-	BackgroundColor3 = PALETTE.Window,
-	BackgroundTransparency = 1,
+	Position = UDim2.new(1, -126, 0.5, 0),
+	Size = UDim2.fromOffset(106, 38),
+	BackgroundColor3 = PALETTE.Btn,
 	AutoButtonColor = false,
 	Text = "Сбросить",
-	TextSize = 14,
+	TextSize = 13,
 	TextColor3 = PALETTE.Text,
 	_Weight = "Bold",
 	Parent = footer,
 })
-corner(resetBtn, 14)
-stroke(resetBtn, PALETTE.TrackOff, 2, 0)
+corner(resetBtn, 12)
+stroke(resetBtn, PALETTE.CardStroke, 1.5, 0.1)
 
 saveBtn.MouseButton1Click:Connect(function()
 	playClick(1.15)
@@ -941,16 +1166,15 @@ local function refreshTabs(dur)
 	for _, tab in ipairs(tabs) do
 		local active = (tab == selectedTab)
 		tween(tab.Button, dur, {
-			BackgroundTransparency = active and 0 or 1,
+			BackgroundTransparency = active and 0.08 or 1,
 			BackgroundColor3 = currentAccent.Button,
 		})
+		tween(tab.Bar, dur, { BackgroundTransparency = active and 0 or 1, BackgroundColor3 = currentAccent.Color })
 		tween(tab.Label, dur, { TextColor3 = active and PALETTE.White or PALETTE.TabText })
 		tween(tab.Icon, dur, { TextColor3 = active and PALETTE.White or PALETTE.TabText })
 	end
 end
-onAccent(function(instant)
-	refreshTabs(instant and 0 or 0.25)
-end)
+onAccent(function(instant) refreshTabs(instant and 0 or 0.22) end)
 
 local function selectTab(tab)
 	if selectedTab == tab then return end
@@ -958,14 +1182,14 @@ local function selectTab(tab)
 	for _, other in ipairs(tabs) do
 		other.Page.Visible = (other == tab)
 	end
-	refreshTabs(0.22)
+	refreshTabs(0.2)
 	tab.Page.CanvasPosition = Vector2.new(0, 0)
 end
 
 local function createTab(title, iconGlyph)
 	local btn = create("TextButton", {
 		Name = title,
-		Size = UDim2.new(1, 0, 0, 42),
+		Size = UDim2.new(1, 0, 0, 38),
 		BackgroundColor3 = currentAccent.Button,
 		BackgroundTransparency = 1,
 		AutoButtonColor = false,
@@ -973,23 +1197,33 @@ local function createTab(title, iconGlyph)
 		LayoutOrder = nextOrder(),
 		Parent = sidebar,
 	})
-	corner(btn, 13)
+	corner(btn, 11)
+
+	local bar = create("Frame", {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 4, 0.5, 0),
+		Size = UDim2.fromOffset(3, 18),
+		BackgroundColor3 = currentAccent.Color,
+		BackgroundTransparency = 1,
+		Parent = btn,
+	})
+	round(bar)
 
 	local icon = label({
-		Position = UDim2.fromOffset(14, 0),
-		Size = UDim2.new(0, 22, 1, 0),
+		Position = UDim2.fromOffset(13, 0),
+		Size = UDim2.new(0, 20, 1, 0),
 		Text = iconGlyph,
-		TextSize = 16,
+		TextSize = 15,
 		TextColor3 = PALETTE.TabText,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		_Weight = "Bold",
 		Parent = btn,
 	})
 	local txt = label({
-		Position = UDim2.fromOffset(42, 0),
-		Size = UDim2.new(1, -50, 1, 0),
+		Position = UDim2.fromOffset(38, 0),
+		Size = UDim2.new(1, -44, 1, 0),
 		Text = title,
-		TextSize = 14,
+		TextSize = 13,
 		TextColor3 = PALETTE.TabText,
 		_Weight = "Bold",
 		Parent = btn,
@@ -1009,17 +1243,17 @@ local function createTab(title, iconGlyph)
 		Parent = pagesHolder,
 	})
 	create("UIListLayout", {
-		Padding = UDim.new(0, 12),
+		Padding = UDim.new(0, 10),
 		SortOrder = Enum.SortOrder.LayoutOrder,
 		Parent = page,
 	})
 	padding(page, 2, 8, 8, 2)
 
-	local tab = { Name = title, Button = btn, Icon = icon, Label = txt, Page = page }
+	local tab = { Name = title, Button = btn, Bar = bar, Icon = icon, Label = txt, Page = page }
 	table.insert(tabs, tab)
 
 	btn.MouseButton1Click:Connect(function()
-		playClick(1.05)
+		playClick(1.06)
 		selectTab(tab)
 	end)
 
@@ -1039,18 +1273,19 @@ local function createTwoCards(page, leftTitle, rightTitle)
 		local box = create("Frame", {
 			AnchorPoint = anchor,
 			Position = pos,
-			Size = UDim2.new(0.5, -7, 0, 0),
+			Size = UDim2.new(0.5, -6, 0, 0),
 			AutomaticSize = Enum.AutomaticSize.Y,
 			BackgroundColor3 = PALETTE.Card,
 			Parent = row,
 		})
-		corner(box, 18)
-		padding(box, 14, 16, 14, 16)
-		create("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder, Parent = box })
+		corner(box, 16)
+		stroke(box, PALETTE.CardStroke, 1.2, 0.22)
+		padding(box, 12, 14, 12, 14)
+		create("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = box })
 		label({
-			Size = UDim2.new(1, 0, 0, 22),
+			Size = UDim2.new(1, 0, 0, 20),
 			Text = title,
-			TextSize = 15,
+			TextSize = 14,
 			TextColor3 = PALETTE.Title,
 			_Weight = "ExtraBold",
 			LayoutOrder = nextOrder(),
@@ -1071,14 +1306,15 @@ local function createFullCard(page, title)
 		LayoutOrder = nextOrder(),
 		Parent = page,
 	})
-	corner(box, 18)
-	padding(box, 14, 16, 14, 16)
-	create("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder, Parent = box })
+	corner(box, 16)
+	stroke(box, PALETTE.CardStroke, 1.2, 0.22)
+	padding(box, 12, 14, 12, 14)
+	create("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = box })
 	if title and title ~= "" then
 		label({
-			Size = UDim2.new(1, 0, 0, 22),
+			Size = UDim2.new(1, 0, 0, 20),
 			Text = title,
-			TextSize = 15,
+			TextSize = 14,
 			TextColor3 = PALETTE.Title,
 			_Weight = "ExtraBold",
 			LayoutOrder = nextOrder(),
@@ -1094,7 +1330,7 @@ local function addInfoText(cardBox, text, color)
 		AutomaticSize = Enum.AutomaticSize.Y,
 		Text = text,
 		TextWrapped = true,
-		TextSize = 13,
+		TextSize = 12,
 		TextColor3 = color or PALETTE.SubText,
 		LayoutOrder = nextOrder(),
 		Parent = cardBox,
@@ -1103,7 +1339,7 @@ end
 
 local function addToggle(cardBox, title, default, callback)
 	local row = create("TextButton", {
-		Size = UDim2.new(1, 0, 0, 34),
+		Size = UDim2.new(1, 0, 0, 32),
 		BackgroundTransparency = 1,
 		AutoButtonColor = false,
 		Text = "",
@@ -1111,7 +1347,7 @@ local function addToggle(cardBox, title, default, callback)
 		Parent = cardBox,
 	})
 	label({
-		Size = UDim2.new(1, -60, 1, 0),
+		Size = UDim2.new(1, -56, 1, 0),
 		Text = title,
 		TextSize = 13,
 		TextColor3 = PALETTE.Text,
@@ -1122,7 +1358,7 @@ local function addToggle(cardBox, title, default, callback)
 	local track = create("Frame", {
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, 0, 0.5, 0),
-		Size = UDim2.fromOffset(46, 26),
+		Size = UDim2.fromOffset(44, 24),
 		BackgroundColor3 = default and PALETTE.ToggleOn or PALETTE.TrackOff,
 		Parent = row,
 	})
@@ -1130,8 +1366,8 @@ local function addToggle(cardBox, title, default, callback)
 
 	local knob = create("Frame", {
 		AnchorPoint = Vector2.new(0, 0.5),
-		Position = default and UDim2.new(1, -23, 0.5, 0) or UDim2.new(0, 3, 0.5, 0),
-		Size = UDim2.fromOffset(20, 20),
+		Position = default and UDim2.new(1, -21, 0.5, 0) or UDim2.new(0, 3, 0.5, 0),
+		Size = UDim2.fromOffset(18, 18),
 		BackgroundColor3 = PALETTE.White,
 		Parent = track,
 	})
@@ -1140,20 +1376,20 @@ local function addToggle(cardBox, title, default, callback)
 	local isOn = default == true
 	local function render(dur)
 		tween(track, dur, { BackgroundColor3 = isOn and PALETTE.ToggleOn or PALETTE.TrackOff })
-		tween(knob, dur, { Position = isOn and UDim2.new(1, -23, 0.5, 0) or UDim2.new(0, 3, 0.5, 0) }, Enum.EasingStyle.Back)
+		tween(knob, dur, { Position = isOn and UDim2.new(1, -21, 0.5, 0) or UDim2.new(0, 3, 0.5, 0) }, Enum.EasingStyle.Back)
 	end
 
 	local api = {}
 	function api.Set(val)
 		isOn = val == true
-		render(0.22)
+		render(0.2)
 		if callback then task.spawn(callback, isOn) end
 	end
 	function api.Sync(val)
 		val = val == true
 		if val ~= isOn then
 			isOn = val
-			render(0.18)
+			render(0.16)
 		end
 	end
 	function api.Get() return isOn end
@@ -1167,7 +1403,7 @@ end
 
 local function addSlider(cardBox, title, minV, maxV, default, suffix, callback, formatter)
 	local row = create("Frame", {
-		Size = UDim2.new(1, 0, 0, 32),
+		Size = UDim2.new(1, 0, 0, 30),
 		BackgroundTransparency = 1,
 		LayoutOrder = nextOrder(),
 		Parent = cardBox,
@@ -1197,7 +1433,7 @@ local function addSlider(cardBox, title, minV, maxV, default, suffix, callback, 
 	local hitbox = create("TextButton", {
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, 182, 0.5, 0),
-		Size = UDim2.new(1, -246, 0, 24),
+		Size = UDim2.new(1, -246, 0, 22),
 		BackgroundTransparency = 1,
 		AutoButtonColor = false,
 		Text = "",
@@ -1207,7 +1443,7 @@ local function addSlider(cardBox, title, minV, maxV, default, suffix, callback, 
 	local track = create("Frame", {
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.fromScale(0, 0.5),
-		Size = UDim2.new(1, 0, 0, 6),
+		Size = UDim2.new(1, 0, 0, 5),
 		BackgroundColor3 = PALETTE.TrackOff,
 		Parent = hitbox,
 	})
@@ -1223,7 +1459,7 @@ local function addSlider(cardBox, title, minV, maxV, default, suffix, callback, 
 	local knob = create("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0, 0.5),
-		Size = UDim2.fromOffset(16, 16),
+		Size = UDim2.fromOffset(14, 14),
 		BackgroundColor3 = PALETTE.White,
 		ZIndex = 2,
 		Parent = track,
@@ -1289,7 +1525,7 @@ end
 
 local function addChoice(cardBox, title, options, getter, setter)
 	local row = create("TextButton", {
-		Size = UDim2.new(1, 0, 0, 34),
+		Size = UDim2.new(1, 0, 0, 32),
 		BackgroundTransparency = 1,
 		AutoButtonColor = false,
 		Text = "",
@@ -1307,15 +1543,16 @@ local function addChoice(cardBox, title, options, getter, setter)
 	local pill = create("TextLabel", {
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, 0, 0.5, 0),
-		Size = UDim2.fromOffset(110, 26),
+		Size = UDim2.fromOffset(112, 24),
 		BackgroundColor3 = PALETTE.Btn,
 		Text = "",
-		TextSize = 12,
+		TextSize = 11,
 		TextColor3 = PALETTE.Gold,
 		_Weight = "ExtraBold",
 		Parent = row,
 	})
-	corner(pill, 9)
+	corner(pill, 8)
+	stroke(pill, PALETTE.CardStroke, 1, 0.25)
 
 	local function sync()
 		local cur = getter()
@@ -1343,25 +1580,25 @@ end
 
 local function addButton(cardBox, title, callback)
 	local btn = create("TextButton", {
-		Size = UDim2.new(1, 0, 0, 34),
+		Size = UDim2.new(1, 0, 0, 32),
 		BackgroundColor3 = PALETTE.Btn,
 		AutoButtonColor = false,
 		Text = title,
-		TextSize = 13,
+		TextSize = 12,
 		TextColor3 = PALETTE.Title,
 		_Weight = "Bold",
 		LayoutOrder = nextOrder(),
 		Parent = cardBox,
 	})
 	corner(btn, 10)
-	local s = stroke(btn, PALETTE.Border, 1.2, 0.25)
+	local s = stroke(btn, PALETTE.CardStroke, 1.2, 0.2)
 	btn.MouseEnter:Connect(function()
-		tween(btn, 0.15, { BackgroundColor3 = PALETTE.Border })
-		tween(s, 0.15, { Color = currentAccent.Color })
+		tween(btn, 0.14, { BackgroundColor3 = PALETTE.Border })
+		tween(s, 0.14, { Color = currentAccent.Color })
 	end)
 	btn.MouseLeave:Connect(function()
-		tween(btn, 0.15, { BackgroundColor3 = PALETTE.Btn })
-		tween(s, 0.15, { Color = PALETTE.Border })
+		tween(btn, 0.14, { BackgroundColor3 = PALETTE.Btn })
+		tween(s, 0.14, { Color = PALETTE.CardStroke })
 	end)
 	btn.MouseButton1Click:Connect(function()
 		playClick(1.12)
@@ -1373,7 +1610,7 @@ end
 local bindingKey = false
 local function addKeybind(cardBox, title, configKey)
 	local row = create("Frame", {
-		Size = UDim2.new(1, 0, 0, 34),
+		Size = UDim2.new(1, 0, 0, 32),
 		BackgroundTransparency = 1,
 		LayoutOrder = nextOrder(),
 		Parent = cardBox,
@@ -1389,17 +1626,17 @@ local function addKeybind(cardBox, title, configKey)
 	local btn = create("TextButton", {
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, 0, 0.5, 0),
-		Size = UDim2.fromOffset(96, 26),
+		Size = UDim2.fromOffset(96, 24),
 		BackgroundColor3 = PALETTE.Btn,
 		AutoButtonColor = false,
 		Text = CONFIG[configKey].Name,
-		TextSize = 12,
+		TextSize = 11,
 		TextColor3 = PALETTE.Gold,
 		_Weight = "ExtraBold",
 		Parent = row,
 	})
-	corner(btn, 9)
-	local bStroke = stroke(btn, PALETTE.Border, 1.5, 0.3)
+	corner(btn, 8)
+	local bStroke = stroke(btn, PALETTE.CardStroke, 1.3, 0.2)
 
 	local waiting = false
 	btn.MouseButton1Click:Connect(function()
@@ -1421,29 +1658,25 @@ local function addKeybind(cardBox, title, configKey)
 				notify("Бинд обновлён", title .. ": " .. k.Name, 2.5)
 			end
 			btn.Text = CONFIG[configKey].Name
-			tween(bStroke, 0.2, { Color = PALETTE.Border, Transparency = 0.3 })
+			tween(bStroke, 0.2, { Color = PALETTE.CardStroke, Transparency = 0.2 })
 			task.delay(0.2, function() bindingKey = false end)
 		end)
 	end)
-	return {
-		Sync = function()
-			btn.Text = CONFIG[configKey].Name
-		end,
-	}
+	return { Sync = function() btn.Text = CONFIG[configKey].Name end }
 end
 
--- [[ УПРАВЛЕНИЕ РАЗМЕРОМ, РАЗМЫТИЕМ И ОТКРЫТИЕМ ]]
+-- [[ УПРАВЛЕНИЕ ОКНОМ ]]
 local menuVisible = false
 local minimized = false
 
 local function updateBlur()
 	local target = (CONFIG.Blur and menuVisible and not minimized and not state.allHidden) and CONFIG.BlurSize or 0
-	tween(blur, 0.3, { Size = target })
+	tween(blur, 0.28, { Size = target })
 end
 
 local function fitToScreen()
 	local vp = camera.ViewportSize
-	local autoFit = math.min((vp.X - 36) / CONFIG.Width, (vp.Y - 36) / CONFIG.Height, 1)
+	local autoFit = math.min((vp.X - 30) / CONFIG.Width, (vp.Y - 30) / CONFIG.Height, 1)
 	fitScale.Scale = math.clamp(autoFit * CONFIG.MenuScale, 0.45, 1.35)
 end
 fitToScreen()
@@ -1452,7 +1685,7 @@ trackConn(camera:GetPropertyChangedSignal("ViewportSize"):Connect(fitToScreen))
 local openDock = create("Frame", {
 	Name = "OpenButton",
 	AnchorPoint = Vector2.new(0, 0.5),
-	Position = UDim2.new(0, 16, 0.5, 0),
+	Position = UDim2.new(0, 14, 0.5, 0),
 	Size = UDim2.fromOffset(48, 48),
 	BackgroundTransparency = 1,
 	ZIndex = 10,
@@ -1461,7 +1694,7 @@ local openDock = create("Frame", {
 local openButton = create("TextButton", {
 	Size = UDim2.fromScale(1, 1),
 	BackgroundColor3 = PALETTE.Window,
-	BackgroundTransparency = 0.06,
+	BackgroundTransparency = 0.05,
 	AutoButtonColor = false,
 	Text = "❄",
 	TextSize = 23,
@@ -1480,12 +1713,14 @@ local function setMenuVisible(visible)
 	if state.allHidden then visible = false end
 	if menuVisible == visible then return end
 	menuVisible = visible
-	state.freeMouse.Visible = visible
+	local mob = CTX.isMobileDevice and CTX.isMobileDevice() or initialMobile
+	state.freeMouse.Modal = visible and not mob
+	state.freeMouse.Visible = visible and not mob
 	if visible then
 		holder.Visible = true
-		tween(popScale, 0.36, { Scale = 1 }, Enum.EasingStyle.Back)
+		tween(popScale, 0.34, { Scale = 1 }, Enum.EasingStyle.Back)
 	else
-		local closing = tween(popScale, 0.22, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+		local closing = tween(popScale, 0.2, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
 		closing.Completed:Connect(function(ps)
 			if ps == Enum.PlaybackState.Completed and not menuVisible then
 				holder.Visible = false
@@ -1495,7 +1730,7 @@ local function setMenuVisible(visible)
 	updateBlur()
 end
 
--- [[ 8 ВКЛАДОК ]]
+-- [[ 7 ВКЛАДОК ]]
 local homePage = createTab("Главная", "⌂")
 local aimPage = createTab("Аимбот", "◎")
 local farmPage = createTab("Автофарм", "⚔")
@@ -1503,9 +1738,8 @@ local espPage = createTab("Визуал", "◉")
 local cosPage = createTab("Косметика", "★")
 local movePage = createTab("Движение", "⚡")
 local setPage = createTab("Настройки", "⚙")
-local profPage = createTab("Профиль", "●")
 
--- [[ 1. ВКЛАДКА ГЛАВНАЯ ]]
+-- [[ ГЛАВНАЯ ]]
 local homeSessionLbl
 do
 	local function newYearDays()
@@ -1516,29 +1750,23 @@ do
 		return d == 0 and "Сегодня Новый год." or ("До Нового года: " .. d .. " дн.")
 	end
 
-	local cLeft, cRight = createTwoCards(homePage, "С Новым годом, " .. player.DisplayName, "Управление")
-	addInfoText(cLeft, "Новогоднее издание Snow Hub " .. CONFIG.Version .. " для Rivals.", PALETTE.Text)
+	local cLeft, cRight = createTwoCards(homePage, "Klyrix × Snow Hub " .. CONFIG.Version, "Управление")
+	addInfoText(cLeft, "Новогоднее издание для Rivals с защитой от 2-го инжекта и Lobby Guard.", PALETTE.Text)
 	addInfoText(cLeft, newYearDays(), PALETTE.Gold)
 	homeSessionLbl = addInfoText(cLeft, "В игре: 00:00", PALETTE.SubText)
 
 	addInfoText(cRight, "• G или кнопка ❄ — открыть / закрыть меню", PALETTE.Text)
-	addInfoText(cRight, "• P (англ.) — стелс-режим (скрывает всё, аим на ПКМ)", PALETTE.Text)
-	addInfoText(cRight, "• F — аим | V — автострел | X — мгновенный снап", PALETTE.SubText)
+	addInfoText(cRight, "• P (англ.) — стелс-режим (скрывает всё)", PALETTE.Text)
+	addInfoText(cRight, "• F — аим | V — автострел | X — снап", PALETTE.SubText)
 end
 
--- [[ ОБЩАЯ ТАБЛИЦА НАСТРОЕК ]]
-local function detectMobile()
-	if playerGui:FindFirstChild("TouchGui") ~= nil then return true end
-	if UserInputService.KeyboardEnabled and UserInputService.MouseEnabled then return false end
-	return UserInputService.TouchEnabled or UserInputService.AccelerometerEnabled or UserInputService.GyroscopeEnabled
-end
-local initialMobile = detectMobile()
-
+-- [[ ОБЩИЕ НАСТРОЙКИ ]]
 local AIM = {
 	AimMode = "Override",
 	DeviceMode = "Auto",
 	AimPart = "Head",
 	TargetPriority = "FOV",
+	LobbyGuard = true,
 	FOV = 160,
 	Smoothness = 0.85,
 	InstantSnap = true,
@@ -1567,12 +1795,11 @@ local AIM = {
 	ShowTargetInfo = true,
 	HeadOnly = true,
 	AimHeight = 0.2,
-	FreezeMouse = true,
+	FreezeMouse = false, -- По умолчанию ВЫКЛ, чтобы не блокировать камеру
 	TurnBody = true,
 	TurnBodyAllDevices = true,
 	BodyTurnMode = "Instant",
-	BodyMaxSpeed = 1440,
-	BodyResponsiveness = 60,
+	-- Визуал
 	ESP = true,
 	ESPHighlight = true,
 	ESPNames = true,
@@ -1591,30 +1818,34 @@ local AIM = {
 	WinterAmbience = false,
 	Snow3D = false,
 	Fullbright = false,
+	-- Косметика и Питомцы
 	PetEnabled = false,
-	PetType = "Snowman",
+	PetType = "Crystal", -- "Crystal", "Wisp", "WingedCore"
 	HatType = "None",
 	IceWings = false,
 	JumpCircles = false,
 	BodyTrail = false,
 	KillEffect = "IceBurst",
+	-- Спуфер
 	EditionFaker = false,
 	FakeDevice = "Gamepad",
+	-- Автофарм
 	AutoFarm = false,
-	AutoFarmMode = "Rage",
+	AutoFarmMode = "Legit", -- "Legit", "Rage"
 	AutoBestWeapon = true,
 	AutoQueue1v1 = true,
 	AutoRematch = true,
 	FarmDistance = 14,
-	FarmOrbitSpeed = 3,
+	FarmStrafeSpeed = 4,
 	AntiAFK = true,
 	AutoInject = true,
+	-- Бинды
 	ToggleKey = Enum.KeyCode.F,
 	AimHoldButton = Enum.UserInputType.MouseButton2,
 	SnapKey = Enum.KeyCode.X,
 }
 CTX.AIM = AIM
-CTX.AIM_DEFAULTS = table.clone(AIM)
+CTX.AIM_DEFAULTS = shallowClone(AIM)
 
 local hud = create("ScreenGui", {
 	Name = "AimHud",
@@ -1626,9 +1857,184 @@ local hud = create("ScreenGui", {
 })
 local espFolder = create("Folder", { Name = "AimESP", Parent = guiParent })
 local cosmeticsFolder = Instance.new("Folder")
-cosmeticsFolder.Name = "SnowHubCosmetics"
+cosmeticsFolder.Name = "KlyrixSnowCosmetics"
 cosmeticsFolder.Parent = workspace
 CTX.cosmeticsFolder = cosmeticsFolder
+
+-- [[ ОПРЕДЕЛЕНИЕ ЛОББИ / МАТЧ И ПОИСК ПЛОЩАДОК 1v1 ]]
+local padScanCache = { at = 0, pads = {} }
+local function scanDuelPads(force)
+	local now = os.clock()
+	if not force and now - padScanCache.at < 3.5 then
+		return padScanCache.pads
+	end
+	padScanCache.at = now
+	local found = {}
+	local seenParts = {}
+
+	local function registerPad(part, labelText)
+		if not (part and part:IsA("BasePart")) or seenParts[part] then return end
+		seenParts[part] = true
+		local upper = string.upper(labelText or "")
+		local priority = 1
+		if string.find(upper, "1/2", 1, true) then
+			priority = 3 -- Уже ждёт 1 игрок — быстрый матч
+		elseif string.find(upper, "1V1", 1, true) or string.find(upper, "1 VS 1", 1, true) then
+			priority = 2
+		end
+		table.insert(found, { Part = part, Priority = priority, Text = upper })
+	end
+
+	-- 1. Ищем по текстам на SurfaceGui / BillboardGui (так сделаны площадки в Rivals)
+	for _, desc in ipairs(workspace:GetDescendants()) do
+		if desc:IsA("TextLabel") and desc.Text and desc.Text ~= "" then
+			local ut = string.upper(desc.Text)
+			if string.find(ut, "1V1", 1, true) or string.find(ut, "1 VS 1", 1, true) or string.find(ut, "DUEL", 1, true) then
+				local guiObj = desc:FindFirstAncestorWhichIsA("SurfaceGui") or desc:FindFirstAncestorWhichIsA("BillboardGui")
+				local host = guiObj and (guiObj.Adornee or guiObj.Parent)
+				local part = nil
+				if host then
+					if host:IsA("BasePart") then
+						part = host
+					elseif host:IsA("Model") then
+						part = host.PrimaryPart or host:FindFirstChildWhichIsA("BasePart")
+					end
+				end
+				if not part then
+					local mdl = desc:FindFirstAncestorOfClass("Model")
+					if mdl then
+						local combinedText = ut
+						for _, sub in ipairs(mdl:GetDescendants()) do
+							if sub:IsA("TextLabel") then combinedText ..= " " .. tostring(sub.Text) end
+						end
+						for _, p in ipairs(mdl:GetDescendants()) do
+							if p:IsA("BasePart") and p.Size.X >= 3 and p.Size.Z >= 3 then
+								registerPad(p, combinedText)
+								break
+							end
+						end
+					end
+				else
+					local mdl = part:FindFirstAncestorOfClass("Model")
+					local combinedText = ut
+					if mdl then
+						for _, sub in ipairs(mdl:GetDescendants()) do
+							if sub:IsA("TextLabel") then combinedText ..= " " .. tostring(sub.Text) end
+						end
+					end
+					registerPad(part, combinedText)
+				end
+			end
+		elseif desc:IsA("BasePart") then
+			local ln = string.lower(desc.Name)
+			local pn = desc.Parent and string.lower(desc.Parent.Name) or ""
+			if string.find(ln, "1v1", 1, true) or string.find(pn, "1v1", 1, true)
+				or (string.find(pn, "duel", 1, true) and string.find(ln, "pad", 1, true))
+				or string.find(ln, "queuepad", 1, true) then
+				registerPad(desc, desc.Name .. " " .. pn)
+			end
+		end
+	end
+
+	table.sort(found, function(a, b) return a.Priority > b.Priority end)
+	padScanCache.pads = found
+	return found
+end
+CTX.scanDuelPads = scanDuelPads
+
+local matchCheckCache = { at = 0, val = false }
+local function isInActiveMatch()
+	if not AIM.LobbyGuard then
+		CTX.inMatch = true
+		return true
+	end
+	local now = os.clock()
+	if now - matchCheckCache.at < 0.25 then
+		return matchCheckCache.val
+	end
+	matchCheckCache.at = now
+
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if not (char and hum and hum.Health > 0 and hrp) then
+		matchCheckCache.val = false
+		CTX.inMatch = false
+		return false
+	end
+
+	-- Защита при спавне / обратном отсчёте / сейфзоне
+	if char:FindFirstChildOfClass("ForceField") then
+		matchCheckCache.val = false
+		CTX.inMatch = false
+		return false
+	end
+
+	-- Прямые атрибуты игры (Rivals и моды)
+	for _, inst in ipairs({ player, char }) do
+		if inst:GetAttribute("InLobby") == true or inst:GetAttribute("Lobby") == true or inst:GetAttribute("IsLobby") == true then
+			matchCheckCache.val = false
+			CTX.inMatch = false
+			return false
+		end
+		if inst:GetAttribute("InDuel") == true or inst:GetAttribute("InMatch") == true or inst:GetAttribute("Fighting") == true then
+			matchCheckCache.val = true
+			CTX.inMatch = true
+			return true
+		end
+		local did = inst:GetAttribute("DuelId") or inst:GetAttribute("DuelID") or inst:GetAttribute("MatchId")
+		if did ~= nil and did ~= "" and did ~= 0 then
+			matchCheckCache.val = true
+			CTX.inMatch = true
+			return true
+		end
+	end
+
+	-- Проверяем, рядом ли игрок с площадками дуэлей в хабе
+	local pads = scanDuelPads(false)
+	if #pads > 0 then
+		local nearLobbyPad = false
+		for _, p in ipairs(pads) do
+			if p.Part and p.Part.Parent and (p.Part.Position - hrp.Position).Magnitude < 170 then
+				nearLobbyPad = true
+				break
+			end
+		end
+		if nearLobbyPad then
+			matchCheckCache.val = false
+			CTX.inMatch = false
+			return false
+		end
+	end
+
+	-- Проверяем, есть ли у игрока боевое оружие (в лобби Rivals оружия в руках/рюкзаке нет)
+	local bp = player:FindFirstChildOfClass("Backpack")
+	local hasTool = (char:FindFirstChildOfClass("Tool") ~= nil) or (bp and bp:FindFirstChildOfClass("Tool") ~= nil)
+	local hasWeaponAttr = (char:GetAttribute("EquippedWeapon") ~= nil) or (char:GetAttribute("CurrentWeapon") ~= nil) or (player:GetAttribute("EquippedWeapon") ~= nil)
+
+	-- Проверяем, открыт ли экран конца матча / выбора лодаута
+	local hasEndScreen = false
+	for _, g in ipairs(playerGui:GetChildren()) do
+		if g:IsA("ScreenGui") and g.Enabled then
+			local gn = string.upper(g.Name)
+			if string.find(gn, "VICTORY", 1, true) or string.find(gn, "DEFEAT", 1, true) or string.find(gn, "POSTMATCH", 1, true) then
+				hasEndScreen = true
+				break
+			end
+		end
+	end
+	if hasEndScreen then
+		matchCheckCache.val = false
+		CTX.inMatch = false
+		return false
+	end
+
+	local inMatch = hasTool or hasWeaponAttr
+	matchCheckCache.val = inMatch
+	CTX.inMatch = inMatch
+	return inMatch
+end
+CTX.isInActiveMatch = isInActiveMatch
 
 -- [[ ЯДРО AIM, ESP, EDITIONFAKER, QUICK BAR ]]
 local function setupCombatAndESP()
@@ -1637,9 +2043,7 @@ local function setupCombatAndESP()
 	local lastSentDevice = nil
 
 	local function getSetControlsRemote()
-		if setControlsRemote and setControlsRemote.Parent then
-			return setControlsRemote
-		end
+		if setControlsRemote and setControlsRemote.Parent then return setControlsRemote end
 		for _, inst in ipairs(ReplicatedStorage:GetDescendants()) do
 			if inst.ClassName == "RemoteEvent" and inst.Name == "SetControls" then
 				setControlsRemote = inst
@@ -1729,8 +2133,8 @@ local function setupCombatAndESP()
 		Position = UDim2.new(0.5, 0, 0, 14),
 		Size = UDim2.fromOffset(0, 28),
 		BackgroundColor3 = PALETTE.Window,
-		BackgroundTransparency = 0.1,
-		TextSize = 13,
+		BackgroundTransparency = 0.08,
+		TextSize = 12,
 		TextColor3 = PALETTE.Gold,
 		Visible = false,
 		AutomaticSize = Enum.AutomaticSize.X,
@@ -1738,32 +2142,32 @@ local function setupCombatAndESP()
 		Parent = hud,
 	})
 	padding(targetInfo, 0, 14, 0, 14)
-	corner(targetInfo, 14)
-	local tiStroke = stroke(targetInfo, currentAccent.Color, 1.5, 0.2)
+	corner(targetInfo, 12)
+	local tiStroke = stroke(targetInfo, currentAccent.Color, 1.4, 0.2)
 	onAccent(function() tiStroke.Color = currentAccent.Color end)
 
 	-- [[ QUICK BAR ]]
-	local QB_FULL_H = 198
+	local QB_FULL_H = 194
 	local quickBar = create("Frame", {
 		Name = "QuickBar",
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -18, 0, 56),
-		Size = UDim2.fromOffset(200, QB_FULL_H),
+		Size = UDim2.fromOffset(196, QB_FULL_H),
 		BackgroundColor3 = PALETTE.Window,
 		BackgroundTransparency = 0.06,
 		Active = true,
 		Parent = hud,
 	})
-	corner(quickBar, 16)
-	local qbStroke = stroke(quickBar, PALETTE.Border, 1.8, 0)
+	corner(quickBar, 14)
+	local qbStroke = stroke(quickBar, currentAccent.Color, 1.5, 0.15)
 	onAccent(function() qbStroke.Color = currentAccent.Color end)
 
-	local qbHeader = create("Frame", { Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, Parent = quickBar })
+	local qbHeader = create("Frame", { Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, Parent = quickBar })
 	label({
 		Position = UDim2.fromOffset(12, 0),
 		Size = UDim2.new(1, -40, 1, 0),
 		Text = "❄ QUICK BAR",
-		TextSize = 12,
+		TextSize = 11,
 		TextColor3 = PALETTE.Title,
 		_Weight = "ExtraBold",
 		Parent = qbHeader,
@@ -1773,11 +2177,11 @@ local function setupCombatAndESP()
 	local qbCollapseBtn = create("TextButton", {
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, -8, 0.5, 0),
-		Size = UDim2.fromOffset(20, 20),
+		Size = UDim2.fromOffset(18, 18),
 		BackgroundColor3 = PALETTE.Btn,
 		AutoButtonColor = false,
 		Text = "−",
-		TextSize = 13,
+		TextSize = 12,
 		TextColor3 = PALETTE.Text,
 		_Weight = "ExtraBold",
 		Parent = qbHeader,
@@ -1785,8 +2189,8 @@ local function setupCombatAndESP()
 	round(qbCollapseBtn)
 
 	local qbBody = create("Frame", {
-		Position = UDim2.fromOffset(8, 30),
-		Size = UDim2.new(1, -16, 1, -36),
+		Position = UDim2.fromOffset(8, 28),
+		Size = UDim2.new(1, -16, 1, -34),
 		BackgroundTransparency = 1,
 		ClipsDescendants = true,
 		Parent = quickBar,
@@ -1797,7 +2201,7 @@ local function setupCombatAndESP()
 		qbCollapsed = collapsed
 		qbCollapseBtn.Text = qbCollapsed and "+" or "−"
 		qbBody.Visible = not qbCollapsed
-		tween(quickBar, 0.22, { Size = qbCollapsed and UDim2.fromOffset(200, 30) or UDim2.fromOffset(200, QB_FULL_H) })
+		tween(quickBar, 0.2, { Size = qbCollapsed and UDim2.fromOffset(196, 28) or UDim2.fromOffset(196, QB_FULL_H) })
 	end
 
 	qbCollapseBtn.MouseButton1Click:Connect(function()
@@ -1835,15 +2239,6 @@ local function setupCombatAndESP()
 		espObjects[char] = nil
 	end
 
-	local function updateAutoRotate()
-		local myChar = player.Character
-		local hum = myChar and myChar:FindFirstChildOfClass("Humanoid")
-		if not hum then return end
-		if not AIM.TurnBody or not enabled then
-			hum.AutoRotate = true
-		end
-	end
-
 	local function refreshAll()
 		for _, f in ipairs(CTX.refreshers) do f() end
 		for _, f in ipairs(state.uiRefreshers) do f() end
@@ -1855,11 +2250,12 @@ local function setupCombatAndESP()
 		gui.Enabled = showHud
 		hud.Enabled = showHud
 		openDock.Visible = showHud
-		circle.Visible = showHud and AIM.ShowFOV and enabled
+		circle.Visible = showHud and AIM.ShowFOV and enabled and (CTX.inMatch or not AIM.LobbyGuard)
 		quickBar.Visible = showHud and AIM.ShowQuickBar
 		if not showHud then targetInfo.Visible = false end
 		statusLabel.Text = AIM.AutoFarm and "● Фарм" or (enabled and "● Активен" or "● Пауза")
 		statusLabel.TextColor3 = AIM.AutoFarm and PALETTE.Gold or (enabled and PALETTE.Green or PALETTE.SubText)
+		miniDevLbl.Text = (isMobileDevice() and "Mobile" or "PC") .. " • Rivals"
 		if CTX.syncVisuals then CTX.syncVisuals() end
 		refreshAll()
 		saveConfig(true)
@@ -1872,6 +2268,7 @@ local function setupCombatAndESP()
 			menuVisible = false
 			holder.Visible = false
 			popScale.Scale = 0
+			state.freeMouse.Modal = false
 			state.freeMouse.Visible = false
 			blur.Size = 0
 			for char in pairs(espObjects) do destroyESP(char) end
@@ -1883,6 +2280,8 @@ local function setupCombatAndESP()
 	local function applyConfig()
 		circle.Size = UDim2.fromOffset(AIM.FOV * 2, AIM.FOV * 2)
 		applyEditionFaker(false)
+		if not AIM.TurnBody then releaseBody() end
+		if not AIM.FreezeMouse then freezeMouse(false) end
 		if CTX.onConfigChanged then CTX.onConfigChanged() end
 		updateUI()
 	end
@@ -1890,7 +2289,7 @@ local function setupCombatAndESP()
 
 	local function makeQuickRow(title, getter, toggler)
 		local r = create("TextButton", {
-			Size = UDim2.new(1, 0, 0, 27),
+			Size = UDim2.new(1, 0, 0, 26),
 			BackgroundColor3 = PALETTE.Card,
 			AutoButtonColor = false,
 			Text = "",
@@ -1899,16 +2298,16 @@ local function setupCombatAndESP()
 		corner(r, 8)
 		label({
 			Position = UDim2.fromOffset(10, 0),
-			Size = UDim2.new(1, -50, 1, 0),
+			Size = UDim2.new(1, -48, 1, 0),
 			Text = title,
-			TextSize = 12,
+			TextSize = 11,
 			TextColor3 = PALETTE.Text,
 			Parent = r,
 		})
 		local pill = create("Frame", {
 			AnchorPoint = Vector2.new(1, 0.5),
 			Position = UDim2.new(1, -6, 0.5, 0),
-			Size = UDim2.fromOffset(32, 16),
+			Size = UDim2.fromOffset(30, 15),
 			BackgroundColor3 = PALETTE.TrackOff,
 			Parent = r,
 		})
@@ -1916,7 +2315,7 @@ local function setupCombatAndESP()
 		local dot = create("Frame", {
 			AnchorPoint = Vector2.new(0, 0.5),
 			Position = UDim2.new(0, 2, 0.5, 0),
-			Size = UDim2.fromOffset(12, 12),
+			Size = UDim2.fromOffset(11, 11),
 			BackgroundColor3 = PALETTE.White,
 			Parent = pill,
 		})
@@ -1925,7 +2324,7 @@ local function setupCombatAndESP()
 		table.insert(CTX.refreshers, function()
 			local on = getter()
 			pill.BackgroundColor3 = on and PALETTE.ToggleOn or PALETTE.TrackOff
-			dot.Position = on and UDim2.new(1, -14, 0.5, 0) or UDim2.new(0, 2, 0.5, 0)
+			dot.Position = on and UDim2.new(1, -13, 0.5, 0) or UDim2.new(0, 2, 0.5, 0)
 		end)
 		r.MouseButton1Click:Connect(function()
 			playClick(getter() and 0.92 or 1.18)
@@ -1935,7 +2334,7 @@ local function setupCombatAndESP()
 
 	makeQuickRow("Аимбот", function() return enabled end, function()
 		enabled = not enabled
-		updateAutoRotate()
+		if not enabled then releaseBody(); freezeMouse(false) end
 		updateUI()
 	end)
 	makeQuickRow("Сквозь стены", function() return AIM.AimThroughWalls end, function()
@@ -1965,7 +2364,7 @@ local function setupCombatAndESP()
 		local api = addToggle(cardBox, title, getVal(key), function(on)
 			if key == "enabled" then
 				enabled = on
-				updateAutoRotate()
+				if not on then releaseBody(); freezeMouse(false) end
 			elseif key == "AimThroughWalls" then
 				AIM.AimThroughWalls = on
 				AIM.WallCheck = not on
@@ -2009,15 +2408,16 @@ local function setupCombatAndESP()
 	do
 		local quickCard = createFullCard(homePage, "Быстрые переключатели")
 		aimToggle(quickCard, "Аимбот (вкл/выкл)", "enabled")
-		aimToggle(quickCard, "Автофарм 1v1 (с авто-инжектом)", "AutoFarm")
-		aimToggle(quickCard, "Аим сквозь стены", "AimThroughWalls")
+		aimToggle(quickCard, "Не аимить в лобби / после боя (Lobby Guard)", "LobbyGuard")
+		aimToggle(quickCard, "Автофарм 1v1 (с защищённым авто-инжектом)", "AutoFarm")
 		aimToggle(quickCard, "Подсветка игроков (ESP)", "ESP")
 	end
 
 	-- [[ ВКЛАДКА АИМБОТ ]]
 	do
-		local cLeft, cRight = createTwoCards(aimPage, "Основное", "Автострел и поворот тела")
+		local cLeft, cRight = createTwoCards(aimPage, "Основное", "Автострел и тело")
 		aimToggle(cLeft, "Включить аимбот", "enabled")
+		aimToggle(cLeft, "Lobby Guard (только в бою)", "LobbyGuard")
 		aimToggle(cLeft, "Аим сквозь стены", "AimThroughWalls")
 		aimToggle(cLeft, "Только голова", "HeadOnly")
 		aimToggle(cLeft, "ПК: по зажатию ПКМ", "HoldToAim")
@@ -2032,10 +2432,6 @@ local function setupCombatAndESP()
 			{ "FOV", "По FOV" },
 			{ "Distance", "Ближний" },
 			{ "Health", "Мин. HP" },
-		})
-		aimChoice(cLeft, "Режим камеры", "AimMode", {
-			{ "Override", "Rivals" },
-			{ "Classic", "Обычный" },
 		})
 
 		aimChoice(cRight, "Автострел", "AutoShoot", {
@@ -2068,14 +2464,14 @@ local function setupCombatAndESP()
 
 	-- [[ ВКЛАДКА ДВИЖЕНИЕ ]]
 	do
-		local mLeft, mRight = createTwoCards(movePage, "Движение в бою", "Панель и камера")
+		local mLeft, mRight = createTwoCards(movePage, "Движение в бою", "Панель и устройство")
 		aimToggle(mLeft, "BunnyHop (Авто-прыжки)", "BunnyHop")
 		aimToggle(mLeft, "Crouch Spam (Присед)", "CrouchSpam")
 		aimToggle(mLeft, "Удерживать цель", "StickyTarget")
 
 		aimToggle(mRight, "Показывать Quick Bar", "ShowQuickBar")
-		aimToggle(mRight, "Фиксировать мышь", "FreezeMouse")
-		aimChoice(mRight, "Устройство", "DeviceMode", {
+		aimToggle(mRight, "Фиксировать мышь (ПК)", "FreezeMouse")
+		aimChoice(mRight, "Устройство скрипта", "DeviceMode", {
 			{ "Auto", "Авто" },
 			{ "PC", "ПК" },
 			{ "Mobile", "Телефон" },
@@ -2092,7 +2488,7 @@ local function setupCombatAndESP()
 		})
 	end
 
-	-- [[ СОХРАНЕНИЕ И СБРОС КОНФИГА ]]
+	-- [[ КОНФИГ ]]
 	local SAVE_KEYS = {}
 	for k, v in pairs(CTX.AIM_DEFAULTS) do
 		local t = typeof(v)
@@ -2102,7 +2498,6 @@ local function setupCombatAndESP()
 	end
 	table.sort(SAVE_KEYS)
 
-	local CONFIG_FILE = "SnowHub_v10_NY.cfg"
 	local function exportConfig()
 		local parts = {
 			"enabled=" .. (enabled and "1" or "0"),
@@ -2136,39 +2531,24 @@ local function setupCombatAndESP()
 		local hasWallAim, hasWallCheck = false, false
 		for pair in string.gmatch(raw, "[^;]+") do
 			local k, v = string.match(pair, "^%s*([%w_]+)%s*=%s*(.-)%s*$")
-			if k == "enabled" then
-				enabled = (v == "1")
-			elseif k == "ui_Accent" then
-				setAccent(v)
+			if k == "enabled" then enabled = (v == "1")
+			elseif k == "ui_Accent" then setAccent(v)
 			elseif k == "ui_Transparency" and tonumber(v) then
 				CONFIG.Transparency = math.clamp(tonumber(v), 0, 0.8)
 				main.BackgroundTransparency = CONFIG.Transparency
 			elseif k == "ui_MenuScale" and tonumber(v) then
 				CONFIG.MenuScale = math.clamp(tonumber(v), 0.6, 1.3)
 				fitToScreen()
-			elseif k == "ui_Blur" then
-				CONFIG.Blur = (v == "1")
-			elseif k == "ui_BlurSize" and tonumber(v) then
-				CONFIG.BlurSize = math.clamp(tonumber(v), 0, 25)
-			elseif k == "ui_Snowfall" then
-				CONFIG.Snowfall = (v == "1")
-				snowLayer.Visible = CONFIG.Snowfall
-			elseif k == "ui_Garland" then
-				CONFIG.Garland = (v == "1")
-				garlandFrame.Visible = CONFIG.Garland
-			elseif k == "ui_GarlandMode" then
-				CONFIG.GarlandMode = v
-			elseif k == "ui_Ornaments" then
-				CONFIG.Ornaments = (v == "1")
-				ornamentLayer.Visible = CONFIG.Ornaments
-			elseif k == "ui_ButtonSounds" then
-				CONFIG.ButtonSounds = (v == "1")
-			elseif k == "ui_SoundVolume" and tonumber(v) then
-				CONFIG.SoundVolume = math.clamp(tonumber(v), 0, 1)
-			elseif k == "ui_CompactMode" then
-				CONFIG.CompactMode = (v == "1")
-			elseif k == "ui_Notifications" then
-				CONFIG.Notifications = (v == "1")
+			elseif k == "ui_Blur" then CONFIG.Blur = (v == "1")
+			elseif k == "ui_BlurSize" and tonumber(v) then CONFIG.BlurSize = math.clamp(tonumber(v), 0, 25)
+			elseif k == "ui_Snowfall" then CONFIG.Snowfall = (v == "1"); snowLayer.Visible = CONFIG.Snowfall
+			elseif k == "ui_Garland" then CONFIG.Garland = (v == "1"); garlandFrame.Visible = CONFIG.Garland
+			elseif k == "ui_GarlandMode" then CONFIG.GarlandMode = v
+			elseif k == "ui_Ornaments" then CONFIG.Ornaments = (v == "1"); ornamentLayer.Visible = CONFIG.Ornaments
+			elseif k == "ui_ButtonSounds" then CONFIG.ButtonSounds = (v == "1")
+			elseif k == "ui_SoundVolume" and tonumber(v) then CONFIG.SoundVolume = math.clamp(tonumber(v), 0, 1)
+			elseif k == "ui_CompactMode" then CONFIG.CompactMode = (v == "1")
+			elseif k == "ui_Notifications" then CONFIG.Notifications = (v == "1")
 			elseif k and CTX.AIM_DEFAULTS[k] ~= nil then
 				local def = CTX.AIM_DEFAULTS[k]
 				if type(def) == "boolean" then
@@ -2182,20 +2562,13 @@ local function setupCombatAndESP()
 				end
 			end
 		end
-		if hasWallAim then
-			AIM.WallCheck = not AIM.AimThroughWalls
-		elseif hasWallCheck then
-			AIM.AimThroughWalls = not AIM.WallCheck
-		end
+		if hasWallAim then AIM.WallCheck = not AIM.AimThroughWalls
+		elseif hasWallCheck then AIM.AimThroughWalls = not AIM.WallCheck end
 	end
 
 	saveConfig = function(silent)
-		pcall(function()
-			if writefile then writefile(CONFIG_FILE, exportConfig()) end
-		end)
-		if not silent then
-			notify("Сохранено", "Настройки Snow Hub записаны.", 2.5)
-		end
+		pcall(function() if writefile then writefile(CONFIG_FILE, exportConfig()) end end)
+		if not silent then notify("Сохранено", "Настройки Klyrix Snow записаны.", 2.5) end
 	end
 	state.saveAll = saveConfig
 
@@ -2241,7 +2614,7 @@ local function setupCombatAndESP()
 
 		if key == AIM.ToggleKey then
 			enabled = not enabled
-			updateAutoRotate()
+			if not enabled then releaseBody(); freezeMouse(false) end
 			updateUI()
 		elseif key == AIM.AutoShootKey then
 			AIM.AutoShoot = (AIM.AutoShoot == "Off") and "All" or "Off"
@@ -2329,6 +2702,27 @@ local function setupCombatAndESP()
 	end
 	CTX.aliveHumanoid = aliveHumanoid
 
+	-- Проверка, находится ли враг в том же матче (не в лобби и не в чужой дуэли)
+	local function isTargetValidCombat(t)
+		local char = t.char
+		if not char or not char.Parent then return false end
+		if not aliveHumanoid(char) then return false end
+		if char:FindFirstChildOfClass("ForceField") then return false end
+		if AIM.TeamCheck and isTeammate(t.plr) then return false end
+		if AIM.LobbyGuard then
+			if t.plr:GetAttribute("InLobby") == true or char:GetAttribute("InLobby") == true then
+				return false
+			end
+			local myDuel = player:GetAttribute("DuelId") or player:GetAttribute("DuelID") or player:GetAttribute("MatchId")
+			local theirDuel = t.plr:GetAttribute("DuelId") or t.plr:GetAttribute("DuelID") or t.plr:GetAttribute("MatchId")
+			if myDuel ~= nil and theirDuel ~= nil and myDuel ~= theirDuel then
+				return false
+			end
+		end
+		return true
+	end
+	CTX.isTargetValidCombat = isTargetValidCombat
+
 	local function getTargets()
 		local list = {}
 		for _, plr in ipairs(Players:GetPlayers()) do
@@ -2379,16 +2773,16 @@ local function setupCombatAndESP()
 		if enemyRoot.CFrame.LookVector:Dot(toMe.Unit) >= -0.35 then return false end
 
 		pcall(function() tool:Activate() end)
-		task.spawn(function()
-			pcall(function()
-				if mouse2click then mouse2click()
-				elseif mouse2press and mouse2release then
-					mouse2press()
-					task.wait(0.03)
-					mouse2release()
-				end
+		if not isMobileDevice() then
+			task.spawn(function()
+				pcall(function()
+					if mouse2click then mouse2click()
+					elseif mouse2press and mouse2release then
+						mouse2press(); task.wait(0.03); mouse2release()
+					end
+				end)
 			end)
-		end)
+		end
 		local evt = tool:FindFirstChild("Heavy") or tool:FindFirstChild("Secondary") or tool:FindFirstChild("HeavyAttack")
 		if evt and evt:IsA("RemoteEvent") then
 			pcall(function() evt:FireServer("Heavy") end)
@@ -2396,7 +2790,7 @@ local function setupCombatAndESP()
 		return true
 	end
 
-	-- [[ ОПТИМИЗИРОВАННЫЙ РЕЙКАСТ ]]
+	-- [[ РЕЙКАСТ ]]
 	local rayParams = RaycastParams.new()
 	rayParams.FilterType = Enum.RaycastFilterType.Exclude
 	rayParams.IgnoreWater = true
@@ -2441,9 +2835,7 @@ local function setupCombatAndESP()
 		local dir = part.Position - origin
 		local ignore = { cam, cosmeticsFolder }
 		if player.Character then table.insert(ignore, player.Character) end
-		for _, vm in ipairs(getViewmodelIgnore()) do
-			table.insert(ignore, vm)
-		end
+		for _, vm in ipairs(getViewmodelIgnore()) do table.insert(ignore, vm) end
 
 		for _ = 1, 5 do
 			rayParams.FilterDescendantsInstances = ignore
@@ -2465,19 +2857,18 @@ local function setupCombatAndESP()
 	CTX.isLineClear = isLineClear
 
 	local function isVisibleForAim(cam, part, targetChar)
-		if AIM.AutoFarm and AIM.AutoFarmMode == "Rage" then return true end
 		if AIM.AimThroughWalls or not AIM.WallCheck then return true end
 		if (isRmbDown() or isMobileDevice()) and AIM.HoldThroughWalls then return true end
 		return isLineClear(cam, part, targetChar)
 	end
 
-	-- [[ ESP + HIT COLOR ]]
+	-- [[ ESP ]]
 	local lastEnemyHP = setmetatable({}, { __mode = "k" })
 
 	local function createESP(char)
 		local o = {}
 		local hl = Instance.new("Highlight")
-		hl.Name = "SnowHubHighlight"
+		hl.Name = "KlyrixHighlight"
 		hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
 		hl.FillTransparency = 0.85
 		hl.OutlineTransparency = 0.05
@@ -2506,14 +2897,14 @@ local function setupCombatAndESP()
 				Parent = bb,
 			})
 		end
-		o.name = mkLbl(0, 18, 14)
-		o.info = mkLbl(17, 15, 12)
+		o.name = mkLbl(0, 18, 13)
+		o.info = mkLbl(17, 15, 11)
 
 		local hpBack = create("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0),
 			Position = UDim2.new(0.5, 0, 0, 35),
-			Size = UDim2.fromOffset(68, 5),
-			BackgroundColor3 = Color3.fromRGB(20, 20, 25),
+			Size = UDim2.fromOffset(66, 5),
+			BackgroundColor3 = Color3.fromRGB(16, 20, 30),
 			Parent = bb,
 		})
 		corner(hpBack, 3)
@@ -2544,7 +2935,7 @@ local function setupCombatAndESP()
 			if hum and not isTeammate(t.plr) then
 				local prev = lastEnemyHP[hum]
 				local cur = hum.Health
-				if prev ~= nil and cur < prev - 0.1 then
+				if prev ~= nil and cur < prev - 0.1 and CTX.inMatch then
 					local isOurTarget = (lockedTarget and lockedTarget.char == char)
 					local root = char:FindFirstChild("HumanoidRootPart")
 					if isOurTarget or (root and (root.Position - cam.CFrame.Position).Magnitude < 180) then
@@ -2595,7 +2986,7 @@ local function setupCombatAndESP()
 						local fillCol, outCol, fillTr
 						local hitFlash = AIM.HitColor and (CTX.hitFlashUntil[char] or 0) > now
 						if hitFlash then
-							fillCol, outCol, fillTr = Color3.fromRGB(255, 255, 255), PALETTE.Gold, 0.35
+							fillCol, outCol, fillTr = PALETTE.White, PALETTE.Gold, 0.35
 						elseif mate then
 							if AIM.SmartESPColors and not visible then
 								fillCol, outCol, fillTr = Color3.fromRGB(170, 255, 195), Color3.fromRGB(235, 255, 240), 0.78
@@ -2659,15 +3050,13 @@ local function setupCombatAndESP()
 		end
 	end
 
-	-- [[ ЦЕЛЕУКАЗАНИЕ И МОМЕНТАЛЬНЫЙ ПОВОРОТ ТЕЛА ]]
+	-- [[ ЦЕЛЕУКАЗАНИЕ, КАМЕРА И БЕЗОПАСНЫЙ ПОВОРОТ ТЕЛА ]]
 	local VISIBLE_PARTS = { "Head", "UpperTorso", "Torso", "HumanoidRootPart" }
 	local lockSeenAt = 0
 
 	local function checkTarget(cam, t, center, maxFov, ignoreFov)
+		if not isTargetValidCombat(t) then return nil end
 		local char = t.char
-		if not char.Parent or not aliveHumanoid(char) then return nil end
-		if AIM.TeamCheck and isTeammate(t.plr) then return nil end
-		if char:FindFirstChildOfClass("ForceField") and AIM.AutoFarm then return nil end
 		local part = getAimPart(char)
 		if not part then return nil end
 
@@ -2701,14 +3090,12 @@ local function setupCombatAndESP()
 		local maxFov = AIM.FOV
 
 		if current and AIM.StickyTarget and not ignoreFov then
-			local part = checkTarget(cam, current, center, maxFov * 1.5, false)
+			local part = checkTarget(cam, current, center, maxFov * 1.45, false)
 			if part then
 				lockSeenAt = os.clock()
 				return part, current
 			end
-			if os.clock() - lockSeenAt < math.max(AIM.LockGrace, 0.2)
-				and current.char.Parent and aliveHumanoid(current.char)
-				and not (AIM.TeamCheck and isTeammate(current.plr)) then
+			if os.clock() - lockSeenAt < math.max(AIM.LockGrace, 0.18) and isTargetValidCombat(current) then
 				local p = getAimPart(current.char)
 				if p and isVisibleForAim(cam, p, current.char) then return p, current end
 			end
@@ -2759,30 +3146,37 @@ local function setupCombatAndESP()
 		return CFrame.lookAt(pos, pos + look)
 	end
 
-	local mouseFrozen, savedSens = false, nil
+	-- Безопасная фиксация мыши (никогда не застревает на 0)
+	local mouseFrozen, savedSens = false, 1
+	pcall(function()
+		local cur = UserInputService.MouseDeltaSensitivity
+		if cur and cur > 0.05 then savedSens = cur else UserInputService.MouseDeltaSensitivity = 1 end
+	end)
 	freezeMouse = function(frozen)
+		if isMobileDevice() then frozen = false end
 		if frozen == mouseFrozen then return end
 		pcall(function()
 			if frozen then
-				if savedSens == nil then savedSens = UserInputService.MouseDeltaSensitivity end
+				local cur = UserInputService.MouseDeltaSensitivity
+				if cur and cur > 0.05 then savedSens = cur end
 				UserInputService.MouseDeltaSensitivity = 0
-			elseif savedSens ~= nil then
-				UserInputService.MouseDeltaSensitivity = savedSens
-				savedSens = nil
+			else
+				UserInputService.MouseDeltaSensitivity = (savedSens and savedSens > 0.05) and savedSens or 1
 			end
 		end)
 		mouseFrozen = frozen
 	end
 
-	local BodyTurn = { Align = nil, Active = false, Hum = nil, SavedAuto = nil }
+	-- Безопасный моментальный поворот тела (не ломает ходьбу)
+	local BodyTurn = { Align = nil, Active = false, Hum = nil }
 	releaseBody = function()
 		if not BodyTurn.Active then return end
 		BodyTurn.Active = false
 		if BodyTurn.Align and BodyTurn.Align.Parent then BodyTurn.Align.Enabled = false end
-		if BodyTurn.Hum and BodyTurn.Hum.Parent and BodyTurn.SavedAuto ~= nil then
-			BodyTurn.Hum.AutoRotate = BodyTurn.SavedAuto
+		if BodyTurn.Hum and BodyTurn.Hum.Parent then
+			BodyTurn.Hum.AutoRotate = true
 		end
-		BodyTurn.SavedAuto = nil
+		BodyTurn.Hum = nil
 	end
 
 	local function turnBodyTo(look)
@@ -2798,19 +3192,14 @@ local function setupCombatAndESP()
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
 		if not hrp or not hum then return end
 
-		if not BodyTurn.Active or BodyTurn.Hum ~= hum then
-			BodyTurn.Active = true
-			BodyTurn.Hum = hum
-			BodyTurn.SavedAuto = hum.AutoRotate
-		end
+		BodyTurn.Active = true
+		BodyTurn.Hum = hum
 		hum.AutoRotate = false
 
 		if AIM.BodyTurnMode == "Instant" then
-			if BodyTurn.Align and BodyTurn.Align.Parent then
-				BodyTurn.Align.Enabled = false
-			end
-			hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + flat.Unit)
-			pcall(function() hrp.AssemblyAngularVelocity = Vector3.zero end)
+			if BodyTurn.Align and BodyTurn.Align.Parent then BodyTurn.Align.Enabled = false end
+			local yaw = math.atan2(-flat.X, -flat.Z)
+			hrp.CFrame = CFrame.new(hrp.Position) * CFrame.Angles(0, yaw, 0)
 		else
 			if not (BodyTurn.Align and BodyTurn.Align.Parent == hrp) then
 				local att = hrp:FindFirstChild("AimRootAttachment") or Instance.new("Attachment", hrp)
@@ -2819,22 +3208,26 @@ local function setupCombatAndESP()
 				align.Name = "AimAlign"
 				align.Mode = Enum.OrientationAlignmentMode.OneAttachment
 				align.Attachment0 = att
-				align.MaxTorque = math.huge
+				align.MaxTorque = 100000
 				align.MaxAngularVelocity = math.huge
 				align.RigidityEnabled = true
 				align.Enabled = false
 				BodyTurn.Align = align
 			end
-			BodyTurn.Align.RigidityEnabled = true
-			BodyTurn.Align.MaxTorque = math.huge
 			BodyTurn.Align.CFrame = CFrame.lookAt(Vector3.zero, flat.Unit)
 			BodyTurn.Align.Enabled = true
 		end
 	end
 
-	RunService:BindToRenderStep("AimMain", Enum.RenderPriority.Camera.Value - 1, function(dt)
+	RunService:BindToRenderStep("KlyrixAimMain", Enum.RenderPriority.Camera.Value - 1, function(dt)
+		if state.unloaded then return end
 		local cam = workspace.CurrentCamera
 		if not cam then return end
+
+		local inMatch = isInActiveMatch()
+		matchStateLbl.Text = inMatch and "МАТЧ" or "ЛОББИ"
+		matchStateLbl.TextColor3 = inMatch and PALETTE.Green or PALETTE.Ice
+		circle.Visible = (not state.allHidden) and AIM.ShowFOV and enabled and (inMatch or not AIM.LobbyGuard)
 
 		if AIM.NoCameraShake then
 			local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
@@ -2846,9 +3239,19 @@ local function setupCombatAndESP()
 		local targets = getTargets()
 		updateESP(cam, targets)
 
-		local farmActive = AIM.AutoFarm and aliveHumanoid(player.Character) ~= nil
+		-- В лобби и после боя аимбот полностью отключён
+		if not inMatch then
+			lockedPart, lockedTarget, aimLook = nil, nil, nil
+			CTX.lockedTarget = nil
+			freezeMouse(false)
+			releaseBody()
+			targetInfo.Visible = false
+			return
+		end
+
+		local farmCombat = AIM.AutoFarm and CTX.farmTarget ~= nil
 		local wantAim
-		if farmActive then
+		if farmCombat then
 			wantAim = true
 		elseif state.allHidden then
 			wantAim = aliveHumanoid(player.Character) ~= nil and isRmbDown()
@@ -2861,11 +3264,11 @@ local function setupCombatAndESP()
 
 		local newPart, newTarget = nil, nil
 		if wantAim then
-			if farmActive and CTX.farmTarget and CTX.farmTarget.char and aliveHumanoid(CTX.farmTarget.char) then
+			if farmCombat and isTargetValidCombat(CTX.farmTarget) then
 				newTarget = CTX.farmTarget
 				newPart = getAimPart(CTX.farmTarget.char)
 			else
-				newPart, newTarget = getClosestTarget(cam, targets, lockedTarget, farmActive)
+				newPart, newTarget = getClosestTarget(cam, targets, lockedTarget, farmCombat)
 			end
 		end
 		lockedPart, lockedTarget = newPart, newTarget
@@ -2884,13 +3287,13 @@ local function setupCombatAndESP()
 		aimLook = nl.Magnitude < 1e-3 and want or nl.Unit
 		cam.CFrame = lookCFrame(cam.CFrame.Position, aimLook)
 
-		if isVisibleForAim(cam, lockedPart, lockedTarget.char) or farmActive then
+		if isVisibleForAim(cam, lockedPart, lockedTarget.char) or farmCombat then
 			turnBodyTo(aimLook)
 		else
 			releaseBody()
 		end
 
-		freezeMouse(AIM.FreezeMouse and not farmActive)
+		freezeMouse(AIM.FreezeMouse and not farmCombat)
 
 		if AIM.ShowTargetInfo and not state.allHidden then
 			local myRoot = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
@@ -2903,8 +3306,8 @@ local function setupCombatAndESP()
 		end
 	end)
 
-	RunService:BindToRenderStep("AimCameraOverride", Enum.RenderPriority.Last.Value, function()
-		if not lockedPart or not aimLook then return end
+	RunService:BindToRenderStep("KlyrixCameraOverride", Enum.RenderPriority.Last.Value, function()
+		if state.unloaded or not lockedPart or not aimLook or not CTX.inMatch then return end
 		local cam = workspace.CurrentCamera
 		if cam and (AIM.AimMode == "Override" or AIM.AutoFarm) then
 			cam.CFrame = lookCFrame(cam.CFrame.Position, aimLook)
@@ -2914,8 +3317,28 @@ local function setupCombatAndESP()
 		end
 	end)
 
-	-- ГИБРИДНЫЙ АВТОСТРЕЛ (кнопка по центру экрана, не по углу)
+	-- [[ ЧИСТЫЙ АВТОСТРЕЛ (БЕЗ ВЫЗОВА МЫШИ НА ТЕЛЕФОНЕ) ]]
 	local firing, lastShot = false, 0
+	local mobileShootBtnCache = { at = 0, btn = nil }
+
+	local function getMobileShootBtn()
+		local now = os.clock()
+		if now - mobileShootBtnCache.at < 2 then return mobileShootBtnCache.btn end
+		mobileShootBtnCache.at = now
+		local found = nil
+		for _, inst in ipairs(playerGui:GetDescendants()) do
+			if (inst:IsA("ImageButton") or inst:IsA("TextButton")) and inst.Visible then
+				local n = string.lower(inst.Name)
+				if string.find(n, "shoot", 1, true) or string.find(n, "fire", 1, true) or string.find(n, "attack", 1, true) then
+					found = inst
+					break
+				end
+			end
+		end
+		mobileShootBtnCache.btn = found
+		return found
+	end
+
 	local function setTrigger(down)
 		local tool = player.Character and player.Character:FindFirstChildOfClass("Tool")
 		if tool then
@@ -2923,26 +3346,32 @@ local function setupCombatAndESP()
 				if down then tool:Activate() else tool:Deactivate() end
 			end)
 		end
-		if not menuVisible then
+
+		if isMobileDevice() then
+			-- На телефоне НИКОГДА не дёргаем VirtualInputManager мышь
+			if down and firesignal then
+				local btn = getMobileShootBtn()
+				if btn then
+					pcall(firesignal, btn.MouseButton1Down)
+				end
+			elseif not down and firesignal then
+				local btn = getMobileShootBtn()
+				if btn then
+					pcall(firesignal, btn.MouseButton1Up)
+				end
+			end
+		elseif not menuVisible then
+			-- Только на ПК
 			pcall(function()
 				if down then
-					if mouse1press then
-						mouse1press()
-					else
-						local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(960, 540)
-						VirtualInputManager:SendMouseButtonEvent(vp.X * 0.5, vp.Y * 0.5, 0, true, game, 1)
-					end
+					if mouse1press then mouse1press() end
 				else
-					if mouse1release then
-						mouse1release()
-					else
-						local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(960, 540)
-						VirtualInputManager:SendMouseButtonEvent(vp.X * 0.5, vp.Y * 0.5, 0, false, game, 1)
-					end
+					if mouse1release then mouse1release() end
 				end
 			end)
 		end
 	end
+
 	CTX.stopFiring = function()
 		if firing then
 			setTrigger(false)
@@ -2950,10 +3379,11 @@ local function setupCombatAndESP()
 		end
 	end
 
-	RunService:BindToRenderStep("AimAutoShoot", Enum.RenderPriority.Last.Value + 1, function()
+	RunService:BindToRenderStep("KlyrixAutoShoot", Enum.RenderPriority.Last.Value + 1, function()
+		if state.unloaded then return end
 		local cam = workspace.CurrentCamera
 		local myChar = player.Character
-		if not cam or not (myChar and aliveHumanoid(myChar)) or (menuVisible and not AIM.AutoFarm) then
+		if not CTX.inMatch or not cam or not (myChar and aliveHumanoid(myChar)) or (menuVisible and not AIM.AutoFarm) then
 			if firing then setTrigger(false); firing = false end
 			return
 		end
@@ -2966,10 +3396,9 @@ local function setupCombatAndESP()
 			local now = os.clock()
 			if now - lastKnifeHeavy >= AIM.KnifeAutoCooldown then
 				for _, t in ipairs(targets) do
-					local ec = t.char
-					local er = ec and (ec:FindFirstChild("HumanoidRootPart") or ec.PrimaryPart)
-					if er and aliveHumanoid(ec) and not ec:FindFirstChildOfClass("ForceField") and not (AIM.TeamCheck and isTeammate(t.plr)) then
-						if tryKnifeHeavy(myRoot, er, held.Tool) then
+					if isTargetValidCombat(t) then
+						local er = t.char:FindFirstChild("HumanoidRootPart") or t.char.PrimaryPart
+						if er and tryKnifeHeavy(myRoot, er, held.Tool) then
 							lastKnifeHeavy = now
 							break
 						end
@@ -2978,7 +3407,7 @@ local function setupCombatAndESP()
 			end
 		end
 
-		local allowed = AIM.AutoFarm or (AIM.AutoShoot == "All") or (AIM.AutoShoot == "Phone" and isMobileDevice())
+		local allowed = (AIM.AutoFarm and CTX.farmTarget ~= nil) or (AIM.AutoShoot == "All") or (AIM.AutoShoot == "Phone" and isMobileDevice())
 		if not allowed then
 			if firing then setTrigger(false); firing = false end
 			return
@@ -2988,19 +3417,18 @@ local function setupCombatAndESP()
 		local aimDir = cam.CFrame.LookVector
 		local candidates = {}
 
-		if lockedPart and lockedTarget and (isLineClear(cam, lockedPart, lockedTarget.char) or (AIM.AutoFarm and AIM.AutoFarmMode == "Rage")) then
+		if lockedPart and lockedTarget and isLineClear(cam, lockedPart, lockedTarget.char) then
 			table.insert(candidates, lockedPart)
 		elseif not lockedPart and not state.allHidden then
 			for _, t in ipairs(targets) do
-				local char = t.char
-				if char and aliveHumanoid(char) and not char:FindFirstChildOfClass("ForceField") and not (AIM.TeamCheck and isTeammate(t.plr)) then
-					local p = getAimPart(char)
-					if p and isLineClear(cam, p, char) then table.insert(candidates, p) end
+				if isTargetValidCombat(t) then
+					local p = getAimPart(t.char)
+					if p and isLineClear(cam, p, t.char) then table.insert(candidates, p) end
 				end
 			end
 		end
 
-		local maxAngle = AIM.AutoFarm and 25 or (AIM.AutoShootAngle or 10)
+		local maxAngle = AIM.AutoFarm and 18 or (AIM.AutoShootAngle or 10)
 		for _, part in ipairs(candidates) do
 			local dir = (aimPosition(part) - cam.CFrame.Position).Unit
 			local dot = math.clamp(aimDir:Dot(dir), -1, 1)
@@ -3027,8 +3455,8 @@ local function setupCombatAndESP()
 	local lastCrouch, crouchDown = 0, false
 	trackConn(RunService.Heartbeat:Connect(function()
 		local hum = player.Character and aliveHumanoid(player.Character)
-		if not hum or menuVisible then
-			if crouchDown then
+		if not hum or menuVisible or not CTX.inMatch then
+			if crouchDown and not isMobileDevice() then
 				crouchDown = false
 				pcall(function() VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.C, false, game) end)
 			end
@@ -3039,17 +3467,19 @@ local function setupCombatAndESP()
 			hum.Jump = true
 		end
 
-		local shooting = firing or UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
-		if AIM.CrouchSpam and shooting then
-			local now = os.clock()
-			if now - lastCrouch >= 0.18 then
-				lastCrouch = now
-				crouchDown = not crouchDown
-				pcall(function() VirtualInputManager:SendKeyEvent(crouchDown, Enum.KeyCode.C, false, game) end)
+		if not isMobileDevice() then
+			local shooting = firing or UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+			if AIM.CrouchSpam and shooting then
+				local now = os.clock()
+				if now - lastCrouch >= 0.18 then
+					lastCrouch = now
+					crouchDown = not crouchDown
+					pcall(function() VirtualInputManager:SendKeyEvent(crouchDown, Enum.KeyCode.C, false, game) end)
+				end
+			elseif crouchDown then
+				crouchDown = false
+				pcall(function() VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.C, false, game) end)
 			end
-		elseif crouchDown then
-			crouchDown = false
-			pcall(function() VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.C, false, game) end)
 		end
 	end))
 
@@ -3057,18 +3487,19 @@ local function setupCombatAndESP()
 		AIM.EditionFaker = false
 		pushDeviceToServer(getRealDevice(), true)
 		if firing then setTrigger(false) end
-		pcall(function() RunService:UnbindFromRenderStep("AimMain") end)
-		pcall(function() RunService:UnbindFromRenderStep("AimCameraOverride") end)
-		pcall(function() RunService:UnbindFromRenderStep("AimAutoShoot") end)
+		pcall(function() RunService:UnbindFromRenderStep("KlyrixAimMain") end)
+		pcall(function() RunService:UnbindFromRenderStep("KlyrixCameraOverride") end)
+		pcall(function() RunService:UnbindFromRenderStep("KlyrixAutoShoot") end)
 		releaseBody()
 		freezeMouse(false)
+		pcall(function() UserInputService.MouseDeltaSensitivity = 1 end)
 		pcall(function() hud:Destroy() end)
 		pcall(function() espFolder:Destroy() end)
 	end)
 end
 
--- [[ ВИЗУАЛЫ, ПИТОМЦЫ И КОСМЕТИКА ]]
-local function setupVisualsAndCosmetics()
+-- [[ ВИЗУАЛЫ, ГЛАДКИЕ 3D ПИТОМЦЫ И КОСМЕТИКА ]]
+local function setupVisualsAndPets()
 	local aimToggle, aimSlider, aimChoice = CTX.aimToggle, CTX.aimSlider, CTX.aimChoice
 
 	do
@@ -3105,20 +3536,20 @@ local function setupVisualsAndCosmetics()
 	end
 
 	do
-		local cLeft, cRight = createTwoCards(cosPage, "Питомец (Pets)", "Аксессуары и эффекты")
+		local cLeft, cRight = createTwoCards(cosPage, "Питомец (3D Компаньон)", "Аксессуары и эффекты")
 		aimToggle(cLeft, "Включить питомца", "PetEnabled")
-		aimChoice(cLeft, "Вид питомца", "PetType", {
-			{ "Snowman", "Снеговик" },
-			{ "FrostOrb", "Ледяной дух" },
-			{ "Star", "Звезда" },
+		aimChoice(cLeft, "Модель питомца", "PetType", {
+			{ "Crystal", "Ледяной кристалл" },
+			{ "Wisp", "Зимний дух" },
+			{ "WingedCore", "Крылатая сфера" },
 		})
-		addInfoText(cLeft, "Летает рядом с плечом и переливается снежными искрами.", PALETTE.SubText)
+		addInfoText(cLeft, "Гладкий неоновый 3D-спутник с орбитами, мягким свечением и ленточным шлейфом.", PALETTE.SubText)
 
 		aimChoice(cRight, "Головной убор", "HatType", {
 			{ "None", "Выкл" },
 			{ "Santa", "Шапка Санты" },
-			{ "Halo", "Нимб" },
-			{ "Crown", "Корона" },
+			{ "Halo", "Золотой нимб" },
+			{ "Crown", "Ледяная корона" },
 		})
 		aimToggle(cRight, "Ледяные крылья", "IceWings")
 		aimToggle(cRight, "Jump Circles (Кольца)", "JumpCircles")
@@ -3131,6 +3562,7 @@ local function setupVisualsAndCosmetics()
 		})
 	end
 
+	-- Watermark в стиле Klyrix
 	local wmFrame = create("Frame", {
 		Name = "Watermark",
 		Position = UDim2.fromOffset(16, 14),
@@ -3142,23 +3574,24 @@ local function setupVisualsAndCosmetics()
 	})
 	corner(wmFrame, 10)
 	padding(wmFrame, 0, 12, 0, 12)
-	local wmStroke = stroke(wmFrame, currentAccent.Color, 1.5, 0.2)
+	local wmStroke = stroke(wmFrame, currentAccent.Color, 1.4, 0.2)
 	onAccent(function() wmStroke.Color = currentAccent.Color end)
 	local wmText = label({
 		Size = UDim2.fromScale(0, 1),
 		AutomaticSize = Enum.AutomaticSize.X,
-		Text = "❄ SNOW HUB " .. CONFIG.Version .. "  |  60 FPS  |  0 ms",
-		TextSize = 12,
+		Text = "❄ KLYRIX SNOW " .. CONFIG.Version .. "  |  60 FPS  |  0 ms  |  ЛОББИ",
+		TextSize = 11,
 		TextColor3 = PALETTE.Title,
 		_Weight = "ExtraBold",
 		Parent = wmFrame,
 	})
 
+	-- Hitmarker
 	local hmHolder = create("Frame", {
 		Name = "Hitmarker",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(26, 26),
+		Size = UDim2.fromOffset(24, 24),
 		BackgroundTransparency = 1,
 		Visible = false,
 		Parent = hud,
@@ -3168,7 +3601,7 @@ local function setupVisualsAndCosmetics()
 		local line = create("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.fromOffset(18, 2),
+			Size = UDim2.fromOffset(16, 2),
 			Rotation = rot,
 			BackgroundColor3 = PALETTE.White,
 			Parent = hmHolder,
@@ -3211,7 +3644,7 @@ local function setupVisualsAndCosmetics()
 				bolt.CanCollide = false
 				bolt.Material = Enum.Material.Neon
 				bolt.Color = PALETTE.Ice
-				bolt.Size = Vector3.new(0.9, 60, 0.9)
+				bolt.Size = Vector3.new(0.8, 60, 0.8)
 				bolt.Position = pos + Vector3.new(0, 30, 0)
 				bolt.Parent = cosmeticsFolder
 				tween(bolt, 0.35, { Transparency = 1, Size = Vector3.new(0.1, 60, 0.1) })
@@ -3222,21 +3655,19 @@ local function setupVisualsAndCosmetics()
 				pe.Lifetime = NumberRange.new(0.45, 0.9)
 				pe.Speed = NumberRange.new(12, 26)
 				pe.SpreadAngle = Vector2.new(360, 360)
-				pe.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.6), NumberSequenceKeypoint.new(1, 0) })
-				if AIM.KillEffect == "IceBurst" then
-					pe.Color = ColorSequence.new(PALETTE.Ice, PALETTE.White)
-				else
-					pe.Color = ColorSequence.new({
+				pe.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.55), NumberSequenceKeypoint.new(1, 0) })
+				pe.Color = (AIM.KillEffect == "IceBurst")
+					and ColorSequence.new(PALETTE.Ice, PALETTE.White)
+					or ColorSequence.new({
 						ColorSequenceKeypoint.new(0, PALETTE.Red),
 						ColorSequenceKeypoint.new(0.5, PALETTE.Gold),
 						ColorSequenceKeypoint.new(1, PALETTE.Blue),
 					})
-				end
 				pe.LightEmission = 1
 				pe.Parent = anchor
-				pe:Emit(35)
+				pe:Emit(32)
 			end
-			Debris:AddItem(anchor, 1.4)
+			Debris:AddItem(anchor, 1.3)
 		end)
 	end
 
@@ -3265,12 +3696,12 @@ local function setupVisualsAndCosmetics()
 
 				local pe = Instance.new("ParticleEmitter")
 				pe.Color = ColorSequence.new(PALETTE.White)
-				pe.Size = NumberSequence.new(0.28)
+				pe.Size = NumberSequence.new(0.24)
 				pe.Lifetime = NumberRange.new(3, 5)
-				pe.Rate = 85
+				pe.Rate = 80
 				pe.Speed = NumberRange.new(4, 9)
 				pe.EmissionDirection = Enum.NormalId.Bottom
-				pe.LightEmission = 0.6
+				pe.LightEmission = 0.7
 				pe.Parent = snowPart
 			end
 		elseif snowPart then
@@ -3320,13 +3751,16 @@ local function setupVisualsAndCosmetics()
 		end
 	end
 
-	local petModel, petKey, petPos = nil, nil, nil
+	-- [[ ГЛАДКИЕ НЕОНОВЫЕ 3D ПИТОМЦЫ (БЕЗ ПИКСЕЛЬНОГО МУСОРА) ]]
+	local petData = { model = nil, key = nil, pos = nil, core = nil, parts = {}, orbiters = {} }
 	local function destroyPet()
-		if petModel then pcall(function() petModel:Destroy() end) end
-		petModel, petKey = nil, nil
+		if petData.model then pcall(function() petData.model:Destroy() end) end
+		petData.model, petData.key, petData.core = nil, nil, nil
+		table.clear(petData.parts)
+		table.clear(petData.orbiters)
 	end
 
-	local function makePart(parent, size, col, mat, shape)
+	local function mkSmoothPart(parent, size, col, mat, transp, meshType)
 		local p = Instance.new("Part")
 		p.Anchored = true
 		p.CanCollide = false
@@ -3334,8 +3768,13 @@ local function setupVisualsAndCosmetics()
 		p.CastShadow = false
 		p.Size = size
 		p.Color = col
-		p.Material = mat or Enum.Material.SmoothPlastic
-		if shape then p.Shape = shape end
+		p.Material = mat or Enum.Material.Neon
+		p.Transparency = transp or 0
+		if meshType then
+			local sm = Instance.new("SpecialMesh")
+			sm.MeshType = meshType
+			sm.Parent = p
+		end
 		p.Parent = parent
 		return p
 	end
@@ -3345,62 +3784,104 @@ local function setupVisualsAndCosmetics()
 			destroyPet()
 			return
 		end
-		if petModel and petModel.Parent and petKey == AIM.PetType then return end
+		if petData.model and petData.model.Parent and petData.key == AIM.PetType then return end
 		destroyPet()
-		petKey = AIM.PetType
+		petData.key = AIM.PetType
 
 		local m = Instance.new("Model")
-		m.Name = "SnowHubPet"
+		m.Name = "KlyrixPet"
 		m.Parent = cosmeticsFolder
 
-		local root = makePart(m, Vector3.new(1.1, 1.1, 1.1), PALETTE.Ice, Enum.Material.Neon, Enum.PartType.Ball)
-		m.PrimaryPart = root
+		local core = mkSmoothPart(m, Vector3.new(0.72, 0.72, 0.72), PALETTE.Ice, Enum.Material.Neon, 0.05, Enum.MeshType.Sphere)
+		m.PrimaryPart = core
+		petData.model = m
+		petData.core = core
 
-		if AIM.PetType == "Snowman" then
-			root.Color = PALETTE.White
-			root.Material = Enum.Material.Snow
-			root.Size = Vector3.new(1.15, 1.15, 1.15)
-			local head = makePart(m, Vector3.new(0.8, 0.8, 0.8), PALETTE.White, Enum.Material.Snow, Enum.PartType.Ball)
-			head:SetAttribute("Off", Vector3.new(0, 0.85, 0))
-			local hat = makePart(m, Vector3.new(0.65, 0.45, 0.65), PALETTE.Red, Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
-			hat:SetAttribute("Off", Vector3.new(0, 1.35, 0))
-			hat:SetAttribute("RotZ", 90)
-			local nose = makePart(m, Vector3.new(0.18, 0.18, 0.45), Color3.fromRGB(255, 130, 30), Enum.Material.Neon)
-			nose:SetAttribute("Off", Vector3.new(0, 0.85, -0.45))
-		elseif AIM.PetType == "Star" then
-			root.Color = PALETTE.Gold
-			root.Size = Vector3.new(0.9, 0.9, 0.9)
-			local ring = makePart(m, Vector3.new(1.5, 0.16, 1.5), PALETTE.Ice, Enum.Material.Neon)
-			ring:SetAttribute("Off", Vector3.zero)
-			ring:SetAttribute("Spin", true)
-		else
-			root.Color = PALETTE.Ice
-			root.Transparency = 0.2
-			local core = makePart(m, Vector3.new(0.55, 0.55, 0.55), PALETTE.White, Enum.Material.Neon, Enum.PartType.Ball)
-			core:SetAttribute("Off", Vector3.zero)
-		end
+		local light = Instance.new("PointLight")
+		light.Color = PALETTE.Ice
+		light.Brightness = 1.6
+		light.Range = 9
+		light.Parent = core
+
+		-- Плавный двойной шлейф-лента
+		local a0 = Instance.new("Attachment", core); a0.Position = Vector3.new(0, 0.25, 0)
+		local a1 = Instance.new("Attachment", core); a1.Position = Vector3.new(0, -0.25, 0)
+		local tr = Instance.new("Trail")
+		tr.Attachment0 = a0
+		tr.Attachment1 = a1
+		tr.Lifetime = 0.55
+		tr.LightEmission = 1
+		tr.MinLength = 0.05
+		tr.WidthScale = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0) })
+		tr.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 1) })
+		tr.Color = ColorSequence.new(PALETTE.Ice, PALETTE.White)
+		tr.Parent = core
 
 		local pe = Instance.new("ParticleEmitter")
-		pe.Color = ColorSequence.new(PALETTE.Ice, PALETTE.White)
-		pe.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.22), NumberSequenceKeypoint.new(1, 0) })
-		pe.Lifetime = NumberRange.new(0.5, 1)
-		pe.Rate = 12
-		pe.Speed = NumberRange.new(0.5, 1.5)
+		pe.Color = ColorSequence.new(PALETTE.White, PALETTE.Ice)
+		pe.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.14), NumberSequenceKeypoint.new(1, 0) })
+		pe.Lifetime = NumberRange.new(0.45, 0.9)
+		pe.Rate = 16
+		pe.Speed = NumberRange.new(0.4, 1.4)
+		pe.SpreadAngle = Vector2.new(360, 360)
 		pe.LightEmission = 1
-		pe.Parent = root
+		pe.Parent = core
 
-		petModel = m
+		if AIM.PetType == "Crystal" then
+			-- Гладкий ледяной кристалл-октаэдр с внутренним ядром и орбитальными осколками
+			core.Size = Vector3.new(0.45, 0.45, 0.45)
+			core.Color = PALETTE.White
+
+			local shellTop = mkSmoothPart(m, Vector3.new(0.75, 1.35, 0.75), PALETTE.Ice, Enum.Material.Glass, 0.3, Enum.MeshType.Sphere)
+			local shellGlow = mkSmoothPart(m, Vector3.new(0.82, 1.42, 0.82), PALETTE.Blue, Enum.Material.ForceField, 0.15, Enum.MeshType.Sphere)
+			table.insert(petData.parts, { Part = shellTop, Off = CFrame.new(), SpinY = 1.6 })
+			table.insert(petData.parts, { Part = shellGlow, Off = CFrame.new(), SpinY = -1.2 })
+
+			-- 4 плавных кристаллических сателлита по орбите
+			for i = 1, 4 do
+				local orb = mkSmoothPart(m, Vector3.new(0.22, 0.42, 0.22), (i % 2 == 0) and PALETTE.Gold or PALETTE.Ice, Enum.Material.Neon, 0, Enum.MeshType.Sphere)
+				table.insert(petData.orbiters, { Part = orb, Radius = 1.05, Speed = 2.6, Phase = (i - 1) * (math.pi / 2), Tilt = 0.45 })
+			end
+		elseif AIM.PetType == "Wisp" then
+			-- Зимний дух: светящаяся сфера в стеклянной оболочке + золотой нимб + 3 огонька
+			core.Size = Vector3.new(0.58, 0.58, 0.58)
+			core.Color = PALETTE.Gold
+			light.Color = PALETTE.Gold
+			tr.Color = ColorSequence.new(PALETTE.Gold, PALETTE.Ice)
+
+			local glass = mkSmoothPart(m, Vector3.new(1.05, 1.05, 1.05), PALETTE.Ice, Enum.Material.ForceField, 0.2, Enum.MeshType.Sphere)
+			table.insert(petData.parts, { Part = glass, Off = CFrame.new(), SpinY = 1.0 })
+
+			for i = 1, 3 do
+				local spark = mkSmoothPart(m, Vector3.new(0.2, 0.2, 0.2), PALETTE.White, Enum.Material.Neon, 0, Enum.MeshType.Sphere)
+				table.insert(petData.orbiters, { Part = spark, Radius = 0.95, Speed = 3.2, Phase = (i - 1) * (math.pi * 2 / 3), Tilt = -0.55 })
+			end
+		else
+			-- WingedCore: жемчужное ядро с двумя плавными анимированными ледяными крыльями и короной
+			core.Size = Vector3.new(0.7, 0.7, 0.7)
+			core.Color = PALETTE.White
+			local aura = mkSmoothPart(m, Vector3.new(0.92, 0.92, 0.92), PALETTE.Ice, Enum.Material.ForceField, 0.2, Enum.MeshType.Sphere)
+			local wingL = mkSmoothPart(m, Vector3.new(1.1, 0.48, 0.1), PALETTE.Ice, Enum.Material.Neon, 0.18, Enum.MeshType.Sphere)
+			local wingR = mkSmoothPart(m, Vector3.new(1.1, 0.48, 0.1), PALETTE.Ice, Enum.Material.Neon, 0.18, Enum.MeshType.Sphere)
+			local halo = mkSmoothPart(m, Vector3.new(0.75, 0.08, 0.75), PALETTE.Gold, Enum.Material.Neon, 0, Enum.MeshType.Cylinder)
+
+			table.insert(petData.parts, { Part = aura, Off = CFrame.new(), SpinY = 1.4 })
+			table.insert(petData.parts, { Part = wingL, Off = CFrame.new(-0.78, 0.05, 0.15), Wing = -1 })
+			table.insert(petData.parts, { Part = wingR, Off = CFrame.new(0.78, 0.05, 0.15), Wing = 1 })
+			table.insert(petData.parts, { Part = halo, Off = CFrame.new(0, 0.62, 0) * CFrame.Angles(0, 0, math.rad(90)), SpinY = 2.0 })
+		end
 	end
 
-	local charCos = { hat = nil, wings = nil, trail = nil, wingL = nil, wingR = nil, char = nil, hatType = nil }
+	-- [[ АКСЕССУАРЫ НА ПЕРСОНАЖА ]]
+	local charCos = { hat = nil, wings = nil, trail = nil, trailA0 = nil, trailA1 = nil, wingL = nil, wingR = nil, char = nil, hatType = nil }
 	local function clearCharCosmetics()
-		for _, k in ipairs({ "hat", "wings", "trail" }) do
+		for _, k in ipairs({ "hat", "wings", "trail", "trailA0", "trailA1" }) do
 			if charCos[k] then pcall(function() charCos[k]:Destroy() end); charCos[k] = nil end
 		end
 		charCos.wingL, charCos.wingR, charCos.hatType = nil, nil, nil
 	end
 
-	local function weldPart(parent, part0, c0, size, col, mat, shape)
+	local function weldPart(parent, part0, c0, size, col, mat, meshType)
 		local p = Instance.new("Part")
 		p.CanCollide = false
 		p.Massless = true
@@ -3408,7 +3889,11 @@ local function setupVisualsAndCosmetics()
 		p.Size = size
 		p.Color = col
 		p.Material = mat or Enum.Material.Neon
-		if shape then p.Shape = shape end
+		if meshType then
+			local sm = Instance.new("SpecialMesh")
+			sm.MeshType = meshType
+			sm.Parent = p
+		end
 		p.CFrame = part0.CFrame * c0
 		p.Parent = parent
 		local w = Instance.new("Weld")
@@ -3421,14 +3906,8 @@ local function setupVisualsAndCosmetics()
 
 	local function syncCharCosmetics()
 		local char = player.Character
-		if not char or state.allHidden then
-			clearCharCosmetics()
-			return
-		end
-		if charCos.char ~= char then
-			clearCharCosmetics()
-			charCos.char = char
-		end
+		if not char or state.allHidden then clearCharCosmetics(); return end
+		if charCos.char ~= char then clearCharCosmetics(); charCos.char = char end
 
 		local head = char:FindFirstChild("Head")
 		local torso = char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
@@ -3438,19 +3917,19 @@ local function setupVisualsAndCosmetics()
 			if not charCos.hat or not charCos.hat.Parent or charCos.hatType ~= AIM.HatType then
 				if charCos.hat then pcall(function() charCos.hat:Destroy() end) end
 				local hm = Instance.new("Model")
-				hm.Name = "SnowHubHat"
+				hm.Name = "KlyrixHat"
 				hm.Parent = cosmeticsFolder
 				if AIM.HatType == "Halo" then
-					weldPart(hm, head, CFrame.new(0, 1.05, 0), Vector3.new(1.5, 0.12, 1.5), PALETTE.Gold, Enum.Material.Neon, Enum.PartType.Cylinder)
+					weldPart(hm, head, CFrame.new(0, 1.05, 0) * CFrame.Angles(0, 0, math.rad(90)), Vector3.new(0.12, 1.5, 1.5), PALETTE.Gold, Enum.Material.Neon, Enum.MeshType.Cylinder)
 				elseif AIM.HatType == "Crown" then
-					weldPart(hm, head, CFrame.new(0, 0.62, 0), Vector3.new(1.25, 0.35, 1.25), PALETTE.Gold, Enum.Material.Neon)
+					weldPart(hm, head, CFrame.new(0, 0.62, 0), Vector3.new(1.25, 0.3, 1.25), PALETTE.Gold, Enum.Material.Neon)
 					for _, x in ipairs({ -0.45, 0, 0.45 }) do
-						weldPart(hm, head, CFrame.new(x, 0.88, -0.5), Vector3.new(0.2, 0.25, 0.2), PALETTE.Ice, Enum.Material.Neon)
+						weldPart(hm, head, CFrame.new(x, 0.88, -0.48), Vector3.new(0.22, 0.3, 0.22), PALETTE.Ice, Enum.Material.Neon, Enum.MeshType.Sphere)
 					end
 				else
-					weldPart(hm, head, CFrame.new(0, 0.55, 0), Vector3.new(1.35, 0.22, 1.35), PALETTE.White, Enum.Material.Snow)
-					weldPart(hm, head, CFrame.new(0, 0.9, 0.1) * CFrame.Angles(math.rad(-15), 0, 0), Vector3.new(0.95, 0.7, 0.95), PALETTE.Red, Enum.Material.SmoothPlastic)
-					weldPart(hm, head, CFrame.new(0, 1.3, 0.25), Vector3.new(0.32, 0.32, 0.32), PALETTE.White, Enum.Material.Neon, Enum.PartType.Ball)
+					weldPart(hm, head, CFrame.new(0, 0.56, 0), Vector3.new(1.36, 0.24, 1.36), PALETTE.White, Enum.Material.SmoothPlastic, Enum.MeshType.Sphere)
+					weldPart(hm, head, CFrame.new(0, 0.92, 0.08) * CFrame.Angles(math.rad(-14), 0, 0), Vector3.new(0.98, 0.85, 0.98), PALETTE.Red, Enum.Material.SmoothPlastic, Enum.MeshType.Sphere)
+					weldPart(hm, head, CFrame.new(0, 1.34, 0.28), Vector3.new(0.32, 0.32, 0.32), PALETTE.White, Enum.Material.Neon, Enum.MeshType.Sphere)
 				end
 				charCos.hat = hm
 				charCos.hatType = AIM.HatType
@@ -3463,11 +3942,11 @@ local function setupVisualsAndCosmetics()
 		if AIM.IceWings and torso then
 			if not charCos.wings or not charCos.wings.Parent then
 				local wm = Instance.new("Model")
-				wm.Name = "SnowHubWings"
+				wm.Name = "KlyrixWings"
 				wm.Parent = cosmeticsFolder
-				local pL, wL = weldPart(wm, torso, CFrame.new(-1.25, 0.3, 0.7) * CFrame.Angles(0, math.rad(25), math.rad(12)), Vector3.new(2.2, 1.1, 0.12), PALETTE.Ice, Enum.Material.ForceField)
-				local pR, wR = weldPart(wm, torso, CFrame.new(1.25, 0.3, 0.7) * CFrame.Angles(0, math.rad(-25), math.rad(-12)), Vector3.new(2.2, 1.1, 0.12), PALETTE.Ice, Enum.Material.ForceField)
-				pL.Transparency, pR.Transparency = 0.2, 0.2
+				local pL, wL = weldPart(wm, torso, CFrame.new(-1.3, 0.3, 0.72) * CFrame.Angles(0, math.rad(24), math.rad(12)), Vector3.new(2.3, 1.15, 0.12), PALETTE.Ice, Enum.Material.ForceField, Enum.MeshType.Sphere)
+				local pR, wR = weldPart(wm, torso, CFrame.new(1.3, 0.3, 0.72) * CFrame.Angles(0, math.rad(-24), math.rad(-12)), Vector3.new(2.3, 1.15, 0.12), PALETTE.Ice, Enum.Material.ForceField, Enum.MeshType.Sphere)
+				pL.Transparency, pR.Transparency = 0.18, 0.18
 				charCos.wings, charCos.wingL, charCos.wingR = wm, wL, wR
 			end
 		elseif charCos.wings then
@@ -3477,10 +3956,8 @@ local function setupVisualsAndCosmetics()
 
 		if AIM.BodyTrail and hrp then
 			if not charCos.trail or not charCos.trail.Parent then
-				local a0 = Instance.new("Attachment", hrp)
-				a0.Position = Vector3.new(0, 0.9, 0)
-				local a1 = Instance.new("Attachment", hrp)
-				a1.Position = Vector3.new(0, -0.9, 0)
+				local a0 = Instance.new("Attachment", hrp); a0.Position = Vector3.new(0, 0.85, 0)
+				local a1 = Instance.new("Attachment", hrp); a1.Position = Vector3.new(0, -0.85, 0)
 				local tr = Instance.new("Trail")
 				tr.Attachment0 = a0
 				tr.Attachment1 = a1
@@ -3489,11 +3966,13 @@ local function setupVisualsAndCosmetics()
 				tr.LightEmission = 1
 				tr.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.15), NumberSequenceKeypoint.new(1, 1) })
 				tr.Parent = hrp
-				charCos.trail = tr
+				charCos.trail, charCos.trailA0, charCos.trailA1 = tr, a0, a1
 			end
 		elseif charCos.trail then
 			pcall(function() charCos.trail:Destroy() end)
-			charCos.trail = nil
+			pcall(function() if charCos.trailA0 then charCos.trailA0:Destroy() end end)
+			pcall(function() if charCos.trailA1 then charCos.trailA1:Destroy() end end)
+			charCos.trail, charCos.trailA0, charCos.trailA1 = nil, nil, nil
 		end
 	end
 
@@ -3505,12 +3984,12 @@ local function setupVisualsAndCosmetics()
 		ring.Shape = Enum.PartType.Cylinder
 		ring.Material = Enum.Material.Neon
 		ring.Color = currentAccent.Color
-		ring.Size = Vector3.new(0.08, 1.2, 1.2)
-		ring.CFrame = CFrame.new(pos - Vector3.new(0, 2.7, 0)) * CFrame.Angles(0, 0, math.rad(90))
+		ring.Size = Vector3.new(0.06, 1.1, 1.1)
+		ring.CFrame = CFrame.new(pos - Vector3.new(0, 2.75, 0)) * CFrame.Angles(0, 0, math.rad(90))
 		ring.Transparency = 0.15
 		ring.Parent = cosmeticsFolder
-		tween(ring, 0.48, { Size = Vector3.new(0.04, 7.5, 7.5), Transparency = 1 })
-		Debris:AddItem(ring, 0.52)
+		tween(ring, 0.46, { Size = Vector3.new(0.03, 7.2, 7.2), Transparency = 1 })
+		Debris:AddItem(ring, 0.5)
 	end
 
 	local function hookJump(char)
@@ -3558,7 +4037,8 @@ local function setupVisualsAndCosmetics()
 	end
 
 	local fpsAccum, fpsFrames, lastFps, wmTick, visClock = 0, 0, 60, 0, 0
-	RunService:BindToRenderStep("SnowHubVisuals", Enum.RenderPriority.Last.Value + 2, function(dt)
+	RunService:BindToRenderStep("KlyrixVisuals", Enum.RenderPriority.Last.Value + 2, function(dt)
+		if state.unloaded then return end
 		visClock += dt
 		fpsAccum += dt
 		fpsFrames += 1
@@ -3578,38 +4058,45 @@ local function setupVisualsAndCosmetics()
 		if wmFrame.Visible and os.clock() - wmTick >= 0.5 then
 			wmTick = os.clock()
 			local ping = 0
-			pcall(function()
-				ping = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue() + 0.5)
-			end)
-			wmText.Text = string.format("❄ SNOW HUB %s  |  %d FPS  |  %d ms", CONFIG.Version, lastFps, ping)
+			pcall(function() ping = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue() + 0.5) end)
+			wmText.Text = string.format("❄ KLYRIX SNOW %s  |  %d FPS  |  %d ms  |  %s", CONFIG.Version, lastFps, ping, CTX.inMatch and "МАТЧ" or "ЛОББИ")
 		end
 
 		if snowPart and snowPart.Parent and workspace.CurrentCamera then
 			snowPart.Position = workspace.CurrentCamera.CFrame.Position + Vector3.new(0, 22, 0)
 		end
 
-		if AIM.HandChams then
-			applyChamsStep()
-		end
+		if AIM.HandChams then applyChamsStep() end
 
-		if petModel and petModel.PrimaryPart then
+		-- Анимация гладкого 3D питомца
+		if petData.model and petData.core then
 			local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 			if hrp then
-				local targetPos = (hrp.CFrame * CFrame.new(2.2, 1.5 + math.sin(visClock * 3) * 0.35, 1.1)).Position
-				petPos = petPos and petPos:Lerp(targetPos, math.clamp(dt * 7, 0, 1)) or targetPos
-				local baseCF = CFrame.lookAt(petPos, petPos + hrp.CFrame.LookVector)
-				petModel.PrimaryPart.CFrame = baseCF
-				for _, child in ipairs(petModel:GetChildren()) do
-					if child:IsA("BasePart") and child ~= petModel.PrimaryPart then
-						local off = child:GetAttribute("Off") or Vector3.zero
-						local cf = baseCF * CFrame.new(off)
-						if child:GetAttribute("RotZ") then
-							cf = cf * CFrame.Angles(0, 0, math.rad(child:GetAttribute("RotZ")))
+				local targetPos = (hrp.CFrame * CFrame.new(2.35, 1.65 + math.sin(visClock * 2.8) * 0.3, 1.45)).Position
+				petData.pos = petData.pos and petData.pos:Lerp(targetPos, math.clamp(dt * 6.5, 0, 1)) or targetPos
+				local baseCF = CFrame.lookAt(petData.pos, petData.pos + hrp.CFrame.LookVector)
+				petData.core.CFrame = baseCF
+
+				for _, item in ipairs(petData.parts) do
+					if item.Part and item.Part.Parent then
+						local cf = baseCF * item.Off
+						if item.SpinY then
+							cf = cf * CFrame.Angles(0, visClock * item.SpinY, 0)
+						elseif item.Wing then
+							local flap = math.sin(visClock * 6) * 24 * item.Wing
+							cf = cf * CFrame.Angles(0, math.rad(flap), math.rad(12 * item.Wing))
 						end
-						if child:GetAttribute("Spin") then
-							cf = cf * CFrame.Angles(visClock * 2.5, visClock * 3, 0)
-						end
-						child.CFrame = cf
+						item.Part.CFrame = cf
+					end
+				end
+
+				for _, orb in ipairs(petData.orbiters) do
+					if orb.Part and orb.Part.Parent then
+						local a = visClock * orb.Speed + orb.Phase
+						local ox = math.cos(a) * orb.Radius
+						local oz = math.sin(a) * orb.Radius
+						local oy = math.sin(a * 1.5) * orb.Tilt
+						orb.Part.CFrame = baseCF * CFrame.new(ox, oy, oz) * CFrame.Angles(a, a * 0.7, 0)
 					end
 				end
 			end
@@ -3617,13 +4104,13 @@ local function setupVisualsAndCosmetics()
 
 		if charCos.wingL and charCos.wingR then
 			local flap = math.sin(visClock * 4.5) * 14
-			charCos.wingL.C0 = CFrame.new(-1.25, 0.3, 0.7) * CFrame.Angles(0, math.rad(25 + flap), math.rad(12))
-			charCos.wingR.C0 = CFrame.new(1.25, 0.3, 0.7) * CFrame.Angles(0, math.rad(-25 - flap), math.rad(-12))
+			charCos.wingL.C0 = CFrame.new(-1.3, 0.3, 0.72) * CFrame.Angles(0, math.rad(24 + flap), math.rad(12))
+			charCos.wingR.C0 = CFrame.new(1.3, 0.3, 0.72) * CFrame.Angles(0, math.rad(-24 - flap), math.rad(-12))
 		end
 	end)
 
 	table.insert(state.onClose, function()
-		pcall(function() RunService:UnbindFromRenderStep("SnowHubVisuals") end)
+		pcall(function() RunService:UnbindFromRenderStep("KlyrixVisuals") end)
 		restoreChams()
 		for k, v in pairs(origLight) do pcall(function() Lighting[k] = v end) end
 		pcall(function() camera.FieldOfView = origFOV end)
@@ -3633,7 +4120,7 @@ local function setupVisualsAndCosmetics()
 	end)
 end
 
--- [[ АВТОФАРМ 1v1 + АВТОНОМНЫЙ АВТО-ИНЖЕКТ ДЛЯ DELTA / XENO ]]
+-- [[ АВТОФАРМ 1v1 (БЕЗ ДВОЙНОГО ИНЖЕКТА И БЕЗ РАССИНХРОНА) ]]
 local function setupAutoFarm()
 	local aimToggle, aimSlider, aimChoice = CTX.aimToggle, CTX.aimSlider, CTX.aimChoice
 	local farmStatusLbl, injStatusLbl
@@ -3644,7 +4131,7 @@ local function setupAutoFarm()
 			if getexecutorname then return getexecutorname() end
 			return nil
 		end)
-		return (ok and name and name ~= "") and tostring(name) or "Неизвестен"
+		return (ok and name and name ~= "") and tostring(name) or "Executor"
 	end
 
 	local function getQueueFunc()
@@ -3656,17 +4143,14 @@ local function setupAutoFarm()
 
 	local function setAutoFlag(active)
 		pcall(function()
-			if writefile then
-				writefile(FLAG_FILE, active and "1" or "0")
-			end
+			if writefile then writefile(FLAG_FILE, active and "1" or "0") end
 		end)
 	end
 
 	local function buildBootstrapCode()
 		local gid = tostring(game.GameId)
-		-- Основной путь: читаем автосохранённый кэш (Delta / Xeno)
 		if writefile and readfile and isfile then
-			if type(__SELF_BODY) == "string" and #__SELF_BODY > 100 then
+			if type(__SELF_BODY) == "string" and #__SELF_BODY > 200 then
 				pcall(writefile, CACHE_FILE, __SELF_BODY)
 			end
 			return table.concat({
@@ -3674,7 +4158,8 @@ local function setupAutoFarm()
 				"local P = game:GetService('Players')",
 				"while not P.LocalPlayer do task.wait(0.1) end",
 				"local E = (getgenv and getgenv()) or _G",
-				"if E.SNOWHUB_BOOT_JOB == game.JobId then return end",
+				"if E.SNOWHUB_ACTIVE and E.SNOWHUB_ACTIVE.JobId == game.JobId then return end",
+				"if E.SNOWHUB_BOOT_LOCK == game.JobId then return end",
 				"local okR = (game.GameId == " .. gid .. " or game.GameId == 6035872082 or game.PlaceId == 17625359962)",
 				"if not okR then",
 				"  local s, inf = pcall(function() return game:GetService('MarketplaceService'):GetProductInfo(game.PlaceId) end)",
@@ -3682,85 +4167,68 @@ local function setupAutoFarm()
 				"end",
 				"if not okR then return end",
 				"if isfile('" .. FLAG_FILE .. "') and readfile('" .. FLAG_FILE .. "') ~= '1' then return end",
-				"E.SNOWHUB_BOOT_JOB = game.JobId",
+				"E.SNOWHUB_BOOT_LOCK = game.JobId",
 				"E.SNOWHUB_GAMEID = " .. gid,
-				"task.wait(1.5)",
+				"task.wait(1.6)",
+				"if E.SNOWHUB_ACTIVE and E.SNOWHUB_ACTIVE.JobId == game.JobId then return end",
 				"if isfile('" .. CACHE_FILE .. "') then",
 				"  local src = readfile('" .. CACHE_FILE .. "')",
-				"  if type(src) == 'string' and #src > 100 then",
+				"  if type(src) == 'string' and #src > 200 then",
 				"    local f = loadstring(src)",
-				"    if f then f(src) end",
+				"    if f then f(src, true) end",
 				"  end",
 				"end",
 			}, "\n")
-		elseif type(__SELF_BODY) == "string" and #__SELF_BODY > 100 then
-			-- Резерв без файловой системы: передаём тело напрямую в очередь
-			local op = "[" .. "====" .. "["
-			local cl = "]" .. "====" .. "]"
-			return "if not game:IsLoaded() then game.Loaded:Wait() end\n"
-				.. "local P = game:GetService('Players')\n"
-				.. "while not P.LocalPlayer do task.wait(0.1) end\n"
-				.. "if game.GameId ~= " .. gid .. " and game.GameId ~= 6035872082 then return end\n"
-				.. "task.wait(1.5)\n"
-				.. "local s = " .. op .. "\n" .. __SELF_BODY .. "\n" .. cl .. "\n"
-				.. "local f = loadstring(s); if f then f(s) end"
 		end
 		return nil
 	end
 
-	local teleportQueued = false
-	local function syncAutoInject(manual)
+	local function syncAutoInject(fromTeleport, manual)
 		local shouldAuto = AIM.AutoInject and AIM.AutoFarm
 		setAutoFlag(shouldAuto)
 
 		local qfn = getQueueFunc()
 		if not qfn then
 			if injStatusLbl then injStatusLbl.Text = "Инжектор: " .. getExecutorName() .. " (нет queue_on_teleport)" end
-			if manual then notify("Авто-инжект", "Этот инжектор не поддерживает queue_on_teleport.", 3.5) end
 			return
 		end
 
-		if shouldAuto or manual then
-			if not teleportQueued or manual then
+		if shouldAuto then
+			-- Ставим в очередь строго 1 раз за сервер, чтобы исключить 2-й инжект
+			if fromTeleport and env.SNOWHUB_QUEUED_JOB ~= game.JobId then
 				local code = buildBootstrapCode()
-				if code then
-					local ok = pcall(qfn, code)
-					if ok then
-						teleportQueued = true
-						if injStatusLbl then
-							injStatusLbl.Text = "Инжектор: " .. getExecutorName() .. " • Авто-инжект ВЗВЕДЁН"
-							injStatusLbl.TextColor3 = PALETTE.Green
-						end
-						if manual then
-							notify("Авто-инжект", "Связь с " .. getExecutorName() .. " установлена. Перезапустится сам в Rivals.", 3)
-						end
-					end
+				if code and pcall(qfn, code) then
+					env.SNOWHUB_QUEUED_JOB = game.JobId
 				end
-			else
-				if injStatusLbl then
-					injStatusLbl.Text = "Инжектор: " .. getExecutorName() .. " • Авто-инжект ВЗВЕДЁН"
-					injStatusLbl.TextColor3 = PALETTE.Green
-				end
+			end
+			if injStatusLbl then
+				injStatusLbl.Text = "Инжектор: " .. getExecutorName() .. " • Авто-инжект готов"
+				injStatusLbl.TextColor3 = PALETTE.Green
+			end
+			if manual then
+				notify("Авто-инжект", "Защита от 2-го инжекта активна. Перезапустится при телепорте.", 3)
 			end
 		else
 			if injStatusLbl then
-				injStatusLbl.Text = "Инжектор: " .. getExecutorName() .. " • Ждёт включения Автофарма"
+				injStatusLbl.Text = "Инжектор: " .. getExecutorName() .. " • Ожидает Автофарм"
 				injStatusLbl.TextColor3 = PALETTE.SubText
 			end
 		end
 	end
 
 	CTX.onConfigChanged = function()
-		syncAutoInject(false)
-		if not AIM.AutoFarm and CTX.stopFiring then
-			CTX.stopFiring()
+		syncAutoInject(false, false)
+		if not AIM.AutoFarm then
+			CTX.farmTarget = nil
+			if CTX.stopFiring then CTX.stopFiring() end
 		end
 	end
 
+	-- Слушаем ТОЛЬКО Started, чтобы не дублировать постановку в очередь
 	trackConn(player.OnTeleport:Connect(function(tpState)
-		if tpState == Enum.TeleportState.Started or tpState == Enum.TeleportState.InProgress then
+		if tpState == Enum.TeleportState.Started then
 			if state.saveAll then state.saveAll(true) end
-			syncAutoInject(false)
+			syncAutoInject(true, false)
 		end
 	end))
 
@@ -3774,31 +4242,31 @@ local function setupAutoFarm()
 
 	-- UI вкладки Автофарм
 	do
-		local fLeft, fRight = createTwoCards(farmPage, "Автофарм 1v1", "Связь с инжектором")
+		local fLeft, fRight = createTwoCards(farmPage, "Автофарм 1v1", "Инжектор и статус")
 		aimToggle(fLeft, "Включить Автофарм", "AutoFarm")
 		aimChoice(fLeft, "Режим боя", "AutoFarmMode", {
-			{ "Rage", "Rage (Орбита)" },
 			{ "Legit", "Legit (Бег)" },
+			{ "Rage", "Rage (Агрессивный)" },
 		})
 		aimToggle(fLeft, "Выбирать лучшее оружие", "AutoBestWeapon")
-		aimToggle(fLeft, "Авто-поиск 1v1 в лобби", "AutoQueue1v1")
+		aimToggle(fLeft, "Искать 1v1 в лобби", "AutoQueue1v1")
 		aimToggle(fLeft, "Авто-рематч / выход", "AutoRematch")
 		aimToggle(fLeft, "Anti-AFK (не кикает)", "AntiAFK")
 
-		aimToggle(fRight, "Сам инжектится в Rivals", "AutoInject")
+		aimToggle(fRight, "Сам инжектится (Delta/Xeno)", "AutoInject")
 		injStatusLbl = addInfoText(fRight, "Инжектор: " .. getExecutorName(), PALETTE.SubText)
-		addInfoText(fRight, "Кэш сохраняется сам — без ссылок и ручных файлов. Работает с Delta и Xeno при перебросе на арену и обратно.", PALETTE.SubText)
-		addButton(fRight, "Проверить связь с инжектором", function()
-			syncAutoInject(true)
+		addInfoText(fRight, "В лобби НЕ аимит и НЕ летает вокруг игроков — ищет площадку 1v1 и ждёт старта.", PALETTE.SubText)
+		addButton(fRight, "Пересканировать площадки 1v1", function()
+			local pads = CTX.scanDuelPads(true)
+			notify("Поиск 1v1", "Найдено площадок: " .. tostring(#pads), 2.5)
 		end)
-		farmStatusLbl = addInfoText(fRight, "Статус: Ожидание", PALETTE.Gold)
+		farmStatusLbl = addInfoText(fRight, "Статус: Выключен", PALETTE.Gold)
 
 		local fSliders = createFullCard(farmPage, "Параметры автофарма")
-		aimSlider(fSliders, "Дистанция до врага", "FarmDistance", 4, 40, 1, " st")
-		aimSlider(fSliders, "Скорость орбиты (Rage)", "FarmOrbitSpeed", 1, 10, 1, "")
+		aimSlider(fSliders, "Дистанция боя", "FarmDistance", 6, 38, 1, " st")
+		aimSlider(fSliders, "Скорость стрейфа", "FarmStrafeSpeed", 1, 10, 1, "")
 	end
 
-	-- Автовыбор лучшего оружия
 	local WEAPON_SCORES = {
 		{ "minigun", 100 }, { "rpg", 96 }, { "sniper", 94 }, { "paintball", 92 },
 		{ "assault", 90 }, { "rifle", 88 }, { "burst", 86 }, { "energy", 85 },
@@ -3814,9 +4282,7 @@ local function setupAutoFarm()
 			end
 		end
 		for _, pair in ipairs(WEAPON_SCORES) do
-			if string.find(ln, pair[1], 1, true) then
-				return pair[2]
-			end
+			if string.find(ln, pair[1], 1, true) then return pair[2] end
 		end
 		return 50
 	end
@@ -3843,16 +4309,14 @@ local function setupAutoFarm()
 			for _, t in ipairs(bp:GetChildren()) do
 				if t:IsA("Tool") then
 					local sc = scoreWeapon(t.Name, enemyDist)
-					if sc > bestScore then
-						bestScore, bestTool = sc, t
-					end
+					if sc > bestScore then bestScore, bestTool = sc, t end
 				end
 			end
 		end
 
 		if bestTool and bestTool ~= currentTool then
 			pcall(function() hum:EquipTool(bestTool) end)
-		elseif not currentTool then
+		elseif not currentTool and not CTX.isMobileDevice() then
 			pcall(function()
 				VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.One, false, game)
 				task.wait(0.03)
@@ -3861,70 +4325,45 @@ local function setupAutoFarm()
 		end
 	end
 
-	-- Клик по кнопкам Ready / Rematch / Lobby
+	-- Клик по кнопкам Ready / Rematch / Lobby / Play 1v1 (без вызова мыши на телефоне)
 	local lastUiClick = 0
-	local AUTO_UI_WORDS = { "REMATCH", "PLAY AGAIN", "READY", "CONFIRM", "RETURN", "LOBBY", "CONTINUE" }
-	local function tryClickMatchUI()
-		if not AIM.AutoRematch or menuVisible then return end
+	local function tryClickButtons(keywords)
+		if menuVisible then return false end
 		local now = os.clock()
-		if now - lastUiClick < 2.2 then return end
+		if now - lastUiClick < 2.2 then return false end
 
 		for _, inst in ipairs(playerGui:GetDescendants()) do
 			if inst:IsA("TextButton") and inst.Visible and inst.AbsoluteSize.X > 20 then
 				local txt = string.upper(inst.Text or "")
-				for _, kw in ipairs(AUTO_UI_WORDS) do
+				for _, kw in ipairs(keywords) do
 					if string.find(txt, kw, 1, true) then
 						lastUiClick = now
-						pcall(function()
-							if firesignal then
-								firesignal(inst.MouseButton1Click)
-							else
+						if firesignal then
+							pcall(firesignal, inst.MouseButton1Click)
+						elseif not CTX.isMobileDevice() then
+							pcall(function()
 								local cx = inst.AbsolutePosition.X + inst.AbsoluteSize.X * 0.5
 								local cy = inst.AbsolutePosition.Y + inst.AbsoluteSize.Y * 0.5 + 36
 								VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, true, game, 1)
 								task.wait(0.04)
 								VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, false, game, 1)
-							end
-						end)
-						return
+							end)
+						end
+						return true
 					end
 				end
 			end
 		end
+		return false
 	end
 
-	-- Поиск площадки 1v1 в лобби
-	local padCache = { at = 0, pads = {} }
-	local function find1v1Pad()
-		local now = os.clock()
-		if now - padCache.at > 4 then
-			padCache.at = now
-			local found = {}
-			for _, desc in ipairs(workspace:GetDescendants()) do
-				if desc:IsA("BasePart") then
-					local ln = string.lower(desc.Name)
-					local pn = desc.Parent and string.lower(desc.Parent.Name) or ""
-					if string.find(ln, "1v1", 1, true) or string.find(pn, "1v1", 1, true)
-						or (string.find(pn, "duel", 1, true) and string.find(ln, "pad", 1, true))
-						or string.find(ln, "queuepad", 1, true) then
-						table.insert(found, desc)
-					end
-				end
-			end
-			padCache.pads = found
-		end
-		if #padCache.pads == 0 then return nil end
-		return padCache.pads[math.random(1, #padCache.pads)]
-	end
+	-- Главный цикл автофарма: строго разделяет ЛОББИ (поиск 1v1) и МАТЧ (бой)
+	local activePad, padWaitUntil, lastMoveTo = nil, 0, 0
+	local END_BTNS = { "REMATCH", "PLAY AGAIN", "READY", "CONFIRM", "RETURN", "LOBBY", "CONTINUE" }
+	local QUEUE_BTNS = { "1V1", "FIND MATCH", "PLAY", "QUEUE" }
 
-	-- Проверка стены для орбиты (чтобы не телепортило за стену)
-	local orbitRay = RaycastParams.new()
-	orbitRay.FilterType = Enum.RaycastFilterType.Exclude
-	orbitRay.IgnoreWater = true
-
-	local orbitAngle, lastPadTry, lastMoveTo = 0, 0, 0
-	trackConn(RunService.Heartbeat:Connect(function(dt)
-		if not AIM.AutoFarm then
+	trackConn(RunService.Heartbeat:Connect(function()
+		if state.unloaded or not AIM.AutoFarm then
 			CTX.farmTarget = nil
 			if farmStatusLbl then farmStatusLbl.Text = "Статус: Выключен" end
 			return
@@ -3935,113 +4374,134 @@ local function setupAutoFarm()
 		local hrp = char and char:FindFirstChild("HumanoidRootPart")
 		if not (hum and hrp) then
 			CTX.farmTarget = nil
-			tryClickMatchUI()
-			if farmStatusLbl then farmStatusLbl.Text = "Статус: Возрождение..." end
+			if AIM.AutoRematch then tryClickButtons(END_BTNS) end
+			if farmStatusLbl then farmStatusLbl.Text = "Статус: Ожидание спавна..." end
 			return
 		end
 
+		local now = os.clock()
+
+		-- РЕЖИМ ЛОББИ: только поиск 1v1, никакого боя и полётов вокруг игроков
+		if not CTX.inMatch then
+			CTX.farmTarget = nil
+			if CTX.stopFiring then CTX.stopFiring() end
+
+			if AIM.AutoRematch then tryClickButtons(END_BTNS) end
+
+			if AIM.AutoQueue1v1 then
+				local pads = CTX.scanDuelPads(false)
+				if #pads > 0 then
+					if not activePad or not activePad.Parent or now > padWaitUntil then
+						-- Берём площадку с наивысшим приоритетом (где 1/2 или 1v1)
+						activePad = pads[1].Part
+						padWaitUntil = now + 14
+					end
+					local distToPad = (activePad.Position - hrp.Position).Magnitude
+					if distToPad > 5 then
+						if farmStatusLbl then farmStatusLbl.Text = "Статус: Иду на 1v1 (" .. math.floor(distToPad) .. "м)" end
+						if now - lastMoveTo >= 0.25 then
+							lastMoveTo = now
+							hum:MoveTo(activePad.Position)
+							if hum.FloorMaterial ~= Enum.Material.Air and hrp.AssemblyLinearVelocity.Magnitude < 1.8 then
+								hum.Jump = true
+							end
+						end
+					else
+						if farmStatusLbl then farmStatusLbl.Text = "Статус: Стою в очереди 1v1..." end
+						local pp = activePad:FindFirstChildOfClass("ProximityPrompt") or (activePad.Parent and activePad.Parent:FindFirstChildOfClass("ProximityPrompt"))
+						if pp and fireproximityprompt then pcall(fireproximityprompt, pp) end
+					end
+				else
+					-- Если физических площадок нет — пробуем кнопку 1v1 в интерфейсе
+					tryClickButtons(QUEUE_BTNS)
+					if farmStatusLbl then farmStatusLbl.Text = "Статус: Поиск 1v1 в меню..." end
+				end
+			elseif farmStatusLbl then
+				farmStatusLbl.Text = "Статус: В лобби (ожидание)"
+			end
+			return
+		end
+
+		-- РЕЖИМ МАТЧА: реальное движение без телепорт-рассинхрона
+		activePad = nil
 		local targets = CTX.getTargets()
-		local bestT, bestDist = nil, 280
+		local bestT, bestDist = nil, 260
 		for _, t in ipairs(targets) do
-			local ec = t.char
-			local er = ec and ec:FindFirstChild("HumanoidRootPart")
-			if er and CTX.aliveHumanoid(ec) and not ec:FindFirstChildOfClass("ForceField") and not (AIM.TeamCheck and CTX.isTeammate(t.plr)) then
-				local d = (er.Position - hrp.Position).Magnitude
-				if d < bestDist then
-					bestDist, bestT = d, t
+			if CTX.isTargetValidCombat(t) then
+				local er = t.char:FindFirstChild("HumanoidRootPart")
+				if er then
+					local d = (er.Position - hrp.Position).Magnitude
+					if d < bestDist then bestDist, bestT = d, t end
 				end
 			end
 		end
 
-		if bestT then
-			CTX.farmTarget = bestT
-			local enemyRoot = bestT.char:FindFirstChild("HumanoidRootPart")
-			if not enemyRoot then return end
+		if not bestT then
+			CTX.farmTarget = nil
+			if AIM.AutoRematch then tryClickButtons(END_BTNS) end
+			if farmStatusLbl then farmStatusLbl.Text = "Статус: Конец раунда / поиск цели" end
+			return
+		end
 
-			equipBestWeapon(bestDist)
-			if farmStatusLbl then
-				farmStatusLbl.Text = string.format("Статус: Бой (%s) • %d м", AIM.AutoFarmMode, math.floor(bestDist + 0.5))
-			end
+		CTX.farmTarget = bestT
+		local enemyRoot = bestT.char:FindFirstChild("HumanoidRootPart")
+		if not enemyRoot then return end
+
+		equipBestWeapon(bestDist)
+		if farmStatusLbl then
+			farmStatusLbl.Text = string.format("Статус: Бой (%s) • %d м", AIM.AutoFarmMode, math.floor(bestDist + 0.5))
+		end
+
+		if now - lastMoveTo >= 0.1 then
+			lastMoveTo = now
+			local desired = AIM.FarmDistance or 14
+			local diff = enemyRoot.Position - hrp.Position
+			local flat = Vector3.new(diff.X, 0, diff.Z)
+			local flatDist = flat.Magnitude
+			local dir = flatDist > 0.01 and flat.Unit or hrp.CFrame.LookVector
+			local right = Vector3.new(-dir.Z, 0, dir.X)
+
+			local strafeFreq = (AIM.FarmStrafeSpeed or 4) * (AIM.AutoFarmMode == "Rage" and 0.9 or 0.45)
+			local strafeSign = math.sin(now * strafeFreq) >= 0 and 1 or -1
 
 			if AIM.AutoFarmMode == "Rage" then
-				orbitAngle += dt * (AIM.FarmOrbitSpeed or 3)
-				local r = AIM.FarmDistance or 14
-				local offset = Vector3.new(math.cos(orbitAngle) * r, 3.5, math.sin(orbitAngle) * r)
-				local goalPos = enemyRoot.Position + offset
-
-				-- Оттягиваем точку перед стеной, чтобы не терять видимость врага
-				orbitRay.FilterDescendantsInstances = { char, bestT.char, cosmeticsFolder }
-				local wallHit = workspace:Raycast(enemyRoot.Position, offset, orbitRay)
-				if wallHit then
-					goalPos = wallHit.Position - offset.Unit * 2.2
+				-- Агрессивный бег + плотный стрейф по земле (100% синхрон с сервером)
+				local goal
+				if flatDist > desired + 2 then
+					goal = enemyRoot.Position + right * (strafeSign * 4)
+				elseif flatDist < math.max(desired - 3, 5) then
+					goal = hrp.Position - dir * 7 + right * (strafeSign * 6)
+				else
+					goal = enemyRoot.Position - dir * desired + right * (strafeSign * 8)
 				end
-
-				hrp.CFrame = CFrame.lookAt(goalPos, enemyRoot.Position)
-				pcall(function() hrp.AssemblyLinearVelocity = Vector3.zero end)
+				hum:MoveTo(goal)
+				if hum.FloorMaterial ~= Enum.Material.Air then
+					hum.Jump = true
+				end
 			else
-				local now = os.clock()
-				if now - lastMoveTo >= 0.12 then
-					lastMoveTo = now
-					local desired = AIM.FarmDistance or 14
-					local diff = enemyRoot.Position - hrp.Position
-					local flat = Vector3.new(diff.X, 0, diff.Z)
-					if flat.Magnitude > desired + 2 then
-						hum:MoveTo(enemyRoot.Position)
-					elseif flat.Magnitude < desired - 3 then
-						hum:MoveTo(hrp.Position - flat.Unit * 6)
-					else
-						local strafe = Vector3.new(-flat.Z, 0, flat.X).Unit * (math.sin(os.clock() * 2.5) >= 0 and 6 or -6)
-						hum:MoveTo(hrp.Position + strafe)
-					end
-					if hum.FloorMaterial ~= Enum.Material.Air and hrp.AssemblyLinearVelocity.Magnitude < 2 then
-						hum.Jump = true
-					end
+				-- Legit: аккуратное сближение и удержание дистанции
+				if flatDist > desired + 2 then
+					hum:MoveTo(enemyRoot.Position)
+				elseif flatDist < math.max(desired - 3, 5) then
+					hum:MoveTo(hrp.Position - dir * 6)
+				else
+					hum:MoveTo(hrp.Position + right * (strafeSign * 5))
 				end
-			end
-		else
-			CTX.farmTarget = nil
-			tryClickMatchUI()
-			if AIM.AutoQueue1v1 then
-				local now = os.clock()
-				if now - lastPadTry >= 3.5 then
-					lastPadTry = now
-					local pad = find1v1Pad()
-					if pad then
-						if farmStatusLbl then farmStatusLbl.Text = "Статус: Поиск 1v1..." end
-						if AIM.AutoFarmMode == "Rage" then
-							hrp.CFrame = pad.CFrame + Vector3.new(0, 3.5, 0)
-						else
-							hum:MoveTo(pad.Position)
-						end
-						if firetouchinterest then
-							pcall(function()
-								firetouchinterest(hrp, pad, 0)
-								task.wait(0.05)
-								firetouchinterest(hrp, pad, 1)
-							end)
-						end
-						local pp = pad:FindFirstChildOfClass("ProximityPrompt") or (pad.Parent and pad.Parent:FindFirstChildOfClass("ProximityPrompt"))
-						if pp and fireproximityprompt then
-							pcall(fireproximityprompt, pp)
-						end
-					elseif farmStatusLbl then
-						farmStatusLbl.Text = "Статус: Ожидание матча"
-					end
+				if hum.FloorMaterial ~= Enum.Material.Air and hrp.AssemblyLinearVelocity.Magnitude < 2 then
+					hum.Jump = true
 				end
-			elseif farmStatusLbl then
-				farmStatusLbl.Text = "Статус: Нет целей рядом"
 			end
 		end
 	end))
 end
 
 pcall(setupCombatAndESP)
-pcall(setupVisualsAndCosmetics)
+pcall(setupVisualsAndPets)
 pcall(setupAutoFarm)
 
 -- [[ ВКЛАДКА НАСТРОЙКИ ]]
 do
-	local sLeft, sRight = createTwoCards(setPage, "Новогоднее оформление", "Интерфейс")
+	local sLeft, sRight = createTwoCards(setPage, "Новогодний декор Klyrix", "Интерфейс")
 
 	local tSnow = addToggle(sLeft, "Падающие снежинки", CONFIG.Snowfall, function(on)
 		CONFIG.Snowfall = on
@@ -4053,12 +4513,13 @@ do
 	end)
 	local cGarlandMode = addChoice(sLeft, "Режим гирлянды", {
 		{ "Wave", "Волна" },
+		{ "Rainbow", "Перелив" },
 		{ "Blink", "Мерцание" },
 		{ "Gold", "Золото" },
 	}, function() return CONFIG.GarlandMode end, function(v)
 		CONFIG.GarlandMode = v
 	end)
-	local tOrnaments = addToggle(sLeft, "Игрушки и сосульки", CONFIG.Ornaments, function(on)
+	local tOrnaments = addToggle(sLeft, "Шары, хвоя и сугробы", CONFIG.Ornaments, function(on)
 		CONFIG.Ornaments = on
 		ornamentLayer.Visible = on
 	end)
@@ -4077,9 +4538,12 @@ do
 	local tNotif = addToggle(sRight, "Уведомления", CONFIG.Notifications, function(on)
 		CONFIG.Notifications = on
 	end)
+	addButton(sRight, "Выгрузить скрипт полностью", function()
+		fullUnload()
+	end)
 
 	local winCard = createFullCard(setPage, "Настройка окна")
-	local slTrans = addSlider(winCard, "Прозрачность", 0, 80, math.floor(CONFIG.Transparency * 100 + 0.5), "%", function(v)
+	local slTrans = addSlider(winCard, "Прозрачность", 0, 70, math.floor(CONFIG.Transparency * 100 + 0.5), "%", function(v)
 		CONFIG.Transparency = v / 100
 		main.BackgroundTransparency = CONFIG.Transparency
 	end)
@@ -4117,50 +4581,6 @@ do
 	end)
 end
 
--- [[ ВКЛАДКА ПРОФИЛЬ ]]
-local profSessionLbl
-do
-	local pCard = createFullCard(profPage, "Аккаунт Roblox")
-	local row = create("Frame", {
-		Size = UDim2.new(1, 0, 0, 74),
-		BackgroundTransparency = 1,
-		LayoutOrder = nextOrder(),
-		Parent = pCard,
-	})
-	local av = create("ImageLabel", {
-		Size = UDim2.fromOffset(68, 68),
-		BackgroundColor3 = PALETTE.Btn,
-		Image = ("rbxthumb://type=AvatarHeadShot&id=%d&w=150&h=150"):format(player.UserId),
-		Parent = row,
-	})
-	round(av)
-	stroke(av, PALETTE.Gold, 2, 0.1)
-
-	label({
-		Position = UDim2.fromOffset(84, 8),
-		Size = UDim2.new(1, -90, 0, 24),
-		Text = player.DisplayName,
-		TextSize = 18,
-		TextColor3 = PALETTE.Text,
-		_Weight = "ExtraBold",
-		Parent = row,
-	})
-	label({
-		Position = UDim2.fromOffset(84, 34),
-		Size = UDim2.new(1, -90, 0, 18),
-		Text = "@" .. player.Name .. "  •  ID: " .. player.UserId,
-		TextSize = 13,
-		TextColor3 = PALETTE.SubText,
-		Parent = row,
-	})
-
-	local sLeft, sRight = createTwoCards(profPage, "Статистика", "Сессия Snow Hub")
-	addInfoText(sLeft, "Возраст аккаунта: " .. player.AccountAge .. " дн.", PALETTE.Text)
-	addInfoText(sLeft, "Версия скрипта: " .. CONFIG.Version, PALETTE.Gold)
-	profSessionLbl = addInfoText(sRight, "Время в сессии: 00:00", PALETTE.Text)
-	addInfoText(sRight, "Режим: Rivals New Year Edition", PALETTE.SubText)
-end
-
 if CTX.loadSavedConfig then CTX.loadSavedConfig() end
 selectTab(tabs[1])
 
@@ -4169,7 +4589,7 @@ minimizeButton.MouseButton1Click:Connect(function()
 	playClick(1.0)
 	minimized = not minimized
 	body.Visible = not minimized
-	tween(main, 0.28, { Size = minimized and UDim2.new(1, 0, 0, TOP_H + 6) or UDim2.fromScale(1, 1) })
+	tween(main, 0.25, { Size = minimized and UDim2.new(1, 0, 0, TOP_H + 6) or UDim2.fromScale(1, 1) })
 	updateBlur()
 end)
 
@@ -4242,39 +4662,38 @@ end))
 
 local clock = 0
 trackConn(RunService.RenderStepped:Connect(function(dt)
-	if not menuVisible or state.allHidden then return end
+	if state.unloaded or not menuVisible or state.allHidden then return end
 	clock += dt
 
-	borderGrad.Rotation = (clock * 24) % 360
+	borderGrad.Rotation = (clock * 22) % 360
 
 	if CONFIG.Garland then
 		for _, b in ipairs(garlandBulbs) do
 			local glow = 0.5
+			local col = b.BaseColor
 			if CONFIG.GarlandMode == "Blink" then
-				glow = ((math.floor(clock * 2.5) + b.Index) % 2 == 0) and 1 or 0.12
-				b.Bulb.BackgroundColor3 = b.BaseColor
-				b.Halo.BackgroundColor3 = b.BaseColor
-				b.Outer.BackgroundColor3 = b.BaseColor
+				glow = ((math.floor(clock * 2.5) + b.Index) % 2 == 0) and 1 or 0.1
 			elseif CONFIG.GarlandMode == "Gold" then
 				glow = 0.5 + 0.5 * math.sin(clock * 2.2 + b.Phase)
-				b.Bulb.BackgroundColor3 = PALETTE.Gold
-				b.Halo.BackgroundColor3 = PALETTE.Gold
-				b.Outer.BackgroundColor3 = PALETTE.Gold
+				col = PALETTE.Gold
+			elseif CONFIG.GarlandMode == "Rainbow" then
+				glow = 0.75 + 0.25 * math.sin(clock * 3 + b.Phase)
+				col = Color3.fromHSV(((clock * 0.18 + b.Index * 0.12) % 1), 0.75, 1)
 			else
 				glow = 0.5 + 0.5 * math.sin(clock * 2.8 + b.Phase)
-				b.Bulb.BackgroundColor3 = b.BaseColor
-				b.Halo.BackgroundColor3 = b.BaseColor
-				b.Outer.BackgroundColor3 = b.BaseColor
 			end
-			b.Halo.BackgroundTransparency = 0.35 + (1 - glow) * 0.5
-			b.Outer.BackgroundTransparency = 0.62 + (1 - glow) * 0.32
+			b.Bulb.BackgroundColor3 = col
+			b.Halo.BackgroundColor3 = col
+			b.Outer.BackgroundColor3 = col
+			b.Halo.BackgroundTransparency = 0.34 + (1 - glow) * 0.5
+			b.Outer.BackgroundTransparency = 0.6 + (1 - glow) * 0.34
 		end
 	end
 
 	if CONFIG.Ornaments then
 		for _, toy in ipairs(baubles) do
-			local idle = math.sin(clock * 1.9 + toy.Phase) * 4.5
-			local targetAng = math.clamp(idle - dragVelX * 1.35, -28, 28)
+			local idle = math.sin(clock * 1.9 + toy.Phase) * 4.2
+			local targetAng = math.clamp(idle - dragVelX * 1.3, -26, 26)
 			toy.Angle += (targetAng - toy.Angle) * math.clamp(dt * 8, 0, 1)
 			toy.Pivot.Rotation = toy.Angle
 		end
@@ -4297,10 +4716,9 @@ end))
 
 task.spawn(function()
 	local sec = 0
-	while gui.Parent do
+	while not state.unloaded and gui.Parent do
 		local t = string.format("%02d:%02d", math.floor(sec / 60), math.floor(sec % 60))
 		if homeSessionLbl then homeSessionLbl.Text = "В игре: " .. t end
-		if profSessionLbl then profSessionLbl.Text = "Время в сессии: " .. t end
 		sec += task.wait(1)
 	end
 end)
@@ -4310,7 +4728,7 @@ setMenuVisible(false)
 
 local fn, err = loadstring(__SNOWHUB_BODY)
 if fn then
-	fn(__SNOWHUB_BODY)
+	fn(__SNOWHUB_BODY, false)
 else
-	warn("[SNOW HUB] Ошибка запуска:", err)
+	warn("[KLYRIX SNOW] Ошибка запуска:", err)
 end
