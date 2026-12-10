@@ -15,6 +15,7 @@ local Debris = game:GetService("Debris")
 
 local okVU, VirtualUser = pcall(function() return game:GetService("VirtualUser") end)
 local env = (getgenv and getgenv()) or _G
+local unpackFn = table.unpack or unpack
 
 local CACHE_FILE = "KlyrixSnow_v12_Cache.lua"
 local FLAG_FILE = "KlyrixSnow_v12_AutoFlag.txt"
@@ -88,6 +89,14 @@ local function shallowClone(t)
 	return r
 end
 
+local function clearTable(t)
+	if table.clear then
+		table.clear(t)
+	else
+		for k in pairs(t) do t[k] = nil end
+	end
+end
+
 -- [[ ПАЛИТРА KLYRIX × NEW YEAR ]]
 local PALETTE = {
 	Window = Color3.fromRGB(11, 16, 27),
@@ -122,7 +131,7 @@ local ACCENTS = {
 local CONFIG = {
 	Title = "KLYRIX SNOW",
 	Subtitle = "New Year",
-	Version = "v12.0",
+	Version = "v12.1",
 	ToggleKey = Enum.KeyCode.G,
 	HideAllKey = Enum.KeyCode.P,
 	Accent = "Ice",
@@ -183,7 +192,7 @@ local CTX = {
 	onEnemyHit = nil,
 	onEnemyKill = nil,
 	onConfigChanged = nil,
-	gamePhase = "LOBBY", -- "LOBBY", "QUEUE", "MAPVOTE", "LOADOUT", "PREP", "COMBAT", "ROUND_END", "DEAD"
+	gamePhase = "LOBBY",
 	inMatch = false,
 	hitFlashUntil = setmetatable({}, { __mode = "k" }),
 }
@@ -285,24 +294,31 @@ local function detectMobile()
 end
 local initialMobile = detectMobile()
 
--- Универсальный кликер по кнопкам Rivals (работает на Delta/Xeno с Activated + MouseButton1Click)
+-- Безопасный кликер без vararg внутри вложенной функции
 local function fireEventSafe(sig, ...)
 	if not sig then return false end
+	local args = { ... }
+	local argc = #args
 	local fired = false
 	if getconnections then
 		local ok, conns = pcall(getconnections, sig)
 		if ok and type(conns) == "table" then
 			for _, c in ipairs(conns) do
 				local s = pcall(function()
-					if c.Fire then c:Fire(...)
-					elseif c.Function then c.Function(...) end
+					if c.Fire then
+						if argc > 0 then c:Fire(unpackFn(args, 1, argc)) else c:Fire() end
+					elseif c.Function then
+						if argc > 0 then c.Function(unpackFn(args, 1, argc)) else c.Function() end
+					end
 				end)
 				if s then fired = true end
 			end
 		end
 	end
 	if not fired and firesignal then
-		local ok = pcall(firesignal, sig, ...)
+		local ok = pcall(function()
+			if argc > 0 then firesignal(sig, unpackFn(args, 1, argc)) else firesignal(sig) end
+		end)
 		if ok then fired = true end
 	end
 	return fired
@@ -370,9 +386,9 @@ local function fullUnload()
 	state.unloaded = true
 	pcall(function() blur:Destroy() end)
 	for _, conn in ipairs(state.connections) do pcall(function() conn:Disconnect() end) end
-	table.clear(state.connections)
+	clearTable(state.connections)
 	for _, cleanup in ipairs(state.onClose) do pcall(cleanup) end
-	table.clear(state.onClose)
+	clearTable(state.onClose)
 	pcall(function() if gui and gui.Parent then gui:Destroy() end end)
 	if env.SNOWHUB_ACTIVE and env.SNOWHUB_ACTIVE.Unload == fullUnload then
 		env.SNOWHUB_ACTIVE = nil
@@ -1604,7 +1620,7 @@ do
 	end
 
 	local cLeft, cRight = createTwoCards(homePage, "Klyrix × Snow Hub " .. CONFIG.Version, "Управление")
-	addInfoText(cLeft, "Полностью пересобранный детектор матча, строгая проверка стен и автофарм через Play → 1v1.", PALETTE.Text)
+	addInfoText(cLeft, "Точный детектор фаз Rivals, строгая проверка стен и автофарм через Play → 1v1.", PALETTE.Text)
 	addInfoText(cLeft, newYearDays(), PALETTE.Gold)
 	homeSessionLbl = addInfoText(cLeft, "В игре: 00:00", PALETTE.SubText)
 
@@ -1627,7 +1643,7 @@ local AIM = {
 	StickyTarget = true,
 	LockGrace = 0.15,
 	HoldToAim = true,
-	AimThroughWalls = false, -- Строго ВЫКЛ по умолчанию
+	AimThroughWalls = false,
 	WallCheck = true,
 	HoldThroughWalls = false,
 	AutoShoot = "All",
@@ -1652,7 +1668,6 @@ local AIM = {
 	TurnBody = true,
 	TurnBodyAllDevices = true,
 	BodyTurnMode = "Instant",
-	-- Визуал
 	ESP = true,
 	ESPHighlight = true,
 	ESPNames = true,
@@ -1671,7 +1686,6 @@ local AIM = {
 	WinterAmbience = false,
 	Snow3D = false,
 	Fullbright = false,
-	-- Косметика и Питомцы
 	PetEnabled = false,
 	PetType = "Crystal",
 	HatType = "None",
@@ -1679,11 +1693,9 @@ local AIM = {
 	JumpCircles = false,
 	BodyTrail = false,
 	KillEffect = "IceBurst",
-	HideCosInFP = true, -- Скрывать крылья/пета от 1-го лица
-	-- Спуфер
+	HideCosInFP = true,
 	EditionFaker = false,
 	FakeDevice = "Gamepad",
-	-- Автофарм
 	AutoFarm = false,
 	AutoFarmMode = "Legit",
 	AutoBestWeapon = true,
@@ -1694,7 +1706,6 @@ local AIM = {
 	FarmStrafeSpeed = 4,
 	AntiAFK = true,
 	AutoInject = true,
-	-- Бинды
 	ToggleKey = Enum.KeyCode.F,
 	AimHoldButton = Enum.UserInputType.MouseButton2,
 	SnapKey = Enum.KeyCode.X,
@@ -1716,7 +1727,7 @@ cosmeticsFolder.Name = "KlyrixSnowCosmetics"
 cosmeticsFolder.Parent = workspace
 CTX.cosmeticsFolder = cosmeticsFolder
 
--- [[ ТОЧНЫЙ СКАНЕР СОСТОЯНИЯ RIVALS (ЛОББИ / КАРТА / ОРУЖИЕ / ПОДГОТОВКА / БОЙ) ]]
+-- [[ СКАНЕР СОСТОЯНИЯ RIVALS ]]
 local uiScan = {
 	at = 0,
 	phase = "LOBBY",
@@ -1729,28 +1740,25 @@ local uiScan = {
 }
 
 local MAP_NAMES = {
-	ARENA = 10, SPLASH = 8, VILLAGE = 7, BACKROOMS = 6, BRIDGE = 5,
-	DELTA = 5, BATTLEGROUND = 4, CROSSROADS = 4, STATION = 4, DOCKS = 4,
+	ARENA = 10, SPLASH = 8, VILLAGE = 7, BACKROOMS = 6, BRIDGE = 5, STUDIO = 5,
+	GATE = 5, DELTA = 5, BATTLEGROUND = 4, CROSSROADS = 4, STATION = 4, DOCKS = 4,
 	CONSTRUCTION = 4, BIG = 3, RANDOM = 1,
 }
 
 local WEAPON_PICK_PRIORITY = {
-	-- Primary
 	["ASSAULT RIFLE"] = 100, ["SNIPER"] = 96, ["BURST RIFLE"] = 94, ["PAINTBALL GUN"] = 92,
-	["MINIGUN"] = 91, ["ENERGY RIFLE"] = 90, ["RPG"] = 88, ["SHOTGUN"] = 85, ["BOW"] = 80, ["CROSSBOW"] = 82,
-	-- Secondary
-	["UZI"] = 78, ["REVOLVER"] = 76, ["EXOGUN"] = 75, ["HANDGUN"] = 72, ["SHORTY"] = 70, ["DAGGERS"] = 68, ["FLARE GUN"] = 62, ["SPRAY"] = 64,
-	-- Melee
-	["KATANA"] = 60, ["SCYTHE"] = 58, ["CHAINSAW"] = 56, ["KNIFE"] = 54, ["BATTLE AXE"] = 52, ["FISTS"] = 48,
-	-- Utility
-	["MEDKIT"] = 46, ["MOLOTOV"] = 44, ["GRENADE"] = 42, ["WAR HORN"] = 40, ["FLASHBANG"] = 38, ["SATCHEL"] = 36,
-	-- Fallback
+	["MINIGUN"] = 91, ["ENERGY RIFLE"] = 90, ["RPG"] = 88, ["SHOTGUN"] = 85, ["FLAMETHROWER"] = 84,
+	["CROSSBOW"] = 82, ["BOW"] = 80, ["GRENADE LAUNCHER"] = 79, ["GUNBLADE"] = 79,
+	["UZI"] = 78, ["REVOLVER"] = 76, ["EXOGUN"] = 75, ["SLINGSHOT"] = 74, ["HANDGUN"] = 72,
+	["SHORTY"] = 70, ["DAGGERS"] = 68, ["SPRAY"] = 64, ["FLARE GUN"] = 62,
+	["KATANA"] = 60, ["SCYTHE"] = 58, ["CHAINSAW"] = 56, ["KNIFE"] = 54, ["BATTLE AXE"] = 52, ["RIOT SHIELD"] = 50, ["FISTS"] = 48, ["TROWEL"] = 47,
+	["MEDKIT"] = 46, ["MOLOTOV"] = 44, ["GRENADE"] = 42, ["WAR HORN"] = 40, ["FLASHBANG"] = 38, ["FREEZE RAY"] = 37, ["SATCHEL"] = 36, ["SMOKE GRENADE"] = 34, ["SUBSPACE TRIPMINE"] = 33,
 	["RANDOM"] = 10,
 }
 
 local function findParentButton(inst)
 	local cur = inst
-	for _ = 1, 5 do
+	for _ = 1, 7 do
 		if not cur or cur == playerGui then return nil end
 		if cur:IsA("GuiButton") then return cur end
 		cur = cur.Parent
@@ -1764,7 +1772,7 @@ local function scanRivalsState()
 	uiScan.at = now
 
 	local hasPlay, hasToDuels, hasShopOrPass = false, false, false
-	local hasQueueVS, hasMapHeader, hasSwitchWeapons, hasRoundEnd = false, false, false, false
+	local hasQueue, hasMapHeader, hasSwitchWeapons, hasRoundEnd = false, false, false, false
 	local playBtn, mode1v1Btn, shootBtn = nil, nil, nil
 	local mapBtns, weaponBtns, endBtns = {}, {}, {}
 
@@ -1775,7 +1783,6 @@ local function scanRivalsState()
 				local ut = string.upper((string.gsub(txt, "^%s*(.-)%s*$", "%1")))
 				local btn = desc:IsA("GuiButton") and desc or findParentButton(desc)
 
-				-- 1. Признаки ЛОББИ
 				if ut == "PLAY" and btn then
 					hasPlay = true
 					playBtn = btn
@@ -1785,11 +1792,10 @@ local function scanRivalsState()
 					hasShopOrPass = true
 				elseif ut == "1V1" and btn then
 					mode1v1Btn = btn
-				elseif ut == "VS" or string.find(ut, "CHALLENGE YOUR FRIENDS", 1, true) then
-					hasQueueVS = true
+				elseif ut == "VS" or string.find(ut, "SEARCHING FOR PLAYERS", 1, true) or string.find(ut, "CHALLENGE YOUR FRIENDS", 1, true) then
+					hasQueue = true
 				end
 
-				-- 2. Признаки фаз МАТЧА
 				if string.sub(ut, 1, 4) == "MAP:" then
 					hasMapHeader = true
 				elseif ut == "SWITCH WEAPONS" then
@@ -1798,12 +1804,10 @@ local function scanRivalsState()
 					hasRoundEnd = true
 				end
 
-				-- Кнопки конца матча / рематча
 				if btn and (ut == "REMATCH" or ut == "PLAY AGAIN" or ut == "RETURN TO LOBBY" or ut == "LOBBY" or ut == "CONTINUE" or ut == "READY" or ut == "CONFIRM") then
 					table.insert(endBtns, { Btn = btn, Text = ut })
 				end
 
-				-- Кнопки голосования за карту
 				if btn then
 					local cleanMap = string.gsub(ut, "%s*%[.*%]", "")
 					if MAP_NAMES[cleanMap] then
@@ -1831,7 +1835,6 @@ local function scanRivalsState()
 	uiScan.endBtns = endBtns
 	uiScan.shootBtn = shootBtn
 
-	-- Определяем точную фазу
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local alive = hum ~= nil and hum.Health > 0
@@ -1843,7 +1846,7 @@ local function scanRivalsState()
 	end
 
 	local phase = "COMBAT"
-	if hasQueueVS then
+	if hasQueue then
 		phase = "QUEUE"
 	elseif hasPlay or (hasToDuels and hasShopOrPass) or (mode1v1Btn ~= nil and not hasMapHeader) then
 		phase = "LOBBY"
@@ -2352,7 +2355,7 @@ local function setupCombatAndESP()
 
 	saveConfig = function(silent)
 		pcall(function() if writefile then writefile(CONFIG_FILE, exportConfig()) end end)
-		if not silent then notify("Сохранено", "Настройки Klyrix Snow v12 записаны.", 2.5) end
+		if not silent then notify("Сохранено", "Настройки Klyrix Snow записаны.", 2.5) end
 	end
 	state.saveAll = saveConfig
 
@@ -2547,7 +2550,7 @@ local function setupCombatAndESP()
 		return true
 	end
 
-	-- [[ СТРОГАЯ ПРОВЕРКА СТЕН (НЕ ПРОБИВАЕТ СТЕНЫ ARENA) ]]
+	-- [[ СТРОГАЯ ПРОВЕРКА СТЕН ]]
 	local rayParams = RaycastParams.new()
 	rayParams.FilterType = Enum.RaycastFilterType.Exclude
 	rayParams.IgnoreWater = true
@@ -2601,7 +2604,6 @@ local function setupCombatAndESP()
 			local hit = result.Instance
 			if hit:IsDescendantOf(targetChar) then return true end
 
-			-- Игнорируем других игроков, аксессуары и ТОЛЬКО невидимые нефизические триггер-зоны
 			local model = hit:FindFirstAncestorOfClass("Model")
 			if model and model:FindFirstChildOfClass("Humanoid") then
 				table.insert(ignore, model)
@@ -2610,7 +2612,6 @@ local function setupCombatAndESP()
 			elseif hit.Transparency >= 0.95 and not hit.CanCollide then
 				table.insert(ignore, hit)
 			else
-				-- Любая видимая стена (даже CanCollide=false) или любой твёрдый коллайдер БЛОКИРУЮТ прицел
 				return false
 			end
 		end
@@ -2812,7 +2813,7 @@ local function setupCombatAndESP()
 		end
 	end
 
-	-- [[ ЦЕЛЕУКАЗАНИЕ И ЧИСТЫЙ ПОВОРОТ ТЕЛА В STEPPED ]]
+	-- [[ ЦЕЛЕУКАЗАНИЕ И ЧИСТЫЙ ПОВОРОТ ТЕЛА ]]
 	local VISIBLE_PARTS = { "Head", "UpperTorso", "Torso", "HumanoidRootPart" }
 	local lockSeenAt = 0
 
@@ -2926,7 +2927,6 @@ local function setupCombatAndESP()
 		mouseFrozen = frozen
 	end
 
-	-- Чистый поворот тела в Stepped (ДО физики — НЕ блокирует ходьбу и прыжки)
 	local BodyTurn = { Active = false, Hum = nil }
 	releaseBody = function()
 		desiredBodyLook = nil
@@ -2989,7 +2989,6 @@ local function setupCombatAndESP()
 		local targets = getTargets()
 		updateESP(cam, targets)
 
-		-- Вне фазы БОЙ (лобби, карта, оружие, подготовка, конец раунда, спектр) аим полностью выключен
 		if not CTX.inMatch then
 			lockedPart, lockedTarget, aimLook, desiredBodyLook = nil, nil, nil, nil
 			CTX.lockedTarget = nil
@@ -3016,7 +3015,6 @@ local function setupCombatAndESP()
 		if wantAim then
 			if farmCombat and isTargetValidCombat(CTX.farmTarget) then
 				local fp = getAimPart(CTX.farmTarget.char)
-				-- Даже автофарм строго соблюдает проверку стен
 				if fp and isVisibleForAim(cam, fp, CTX.farmTarget.char) then
 					newTarget = CTX.farmTarget
 					newPart = fp
@@ -3043,9 +3041,7 @@ local function setupCombatAndESP()
 		aimLook = nl.Magnitude < 1e-3 and want or nl.Unit
 		cam.CFrame = lookCFrame(cam.CFrame.Position, aimLook)
 
-		-- Передаём направление в Stepped для чистого поворота тела без лагов ходьбы
 		desiredBodyLook = aimLook
-
 		freezeMouse(AIM.FreezeMouse and not farmCombat)
 
 		if AIM.ShowTargetInfo and not state.allHidden then
@@ -3067,7 +3063,7 @@ local function setupCombatAndESP()
 		end
 	end)
 
-	-- [[ АВТОСТРЕЛ (БЕЗ ВЫЗОВА МЫШИ НА ТЕЛЕФОНЕ) ]]
+	-- [[ АВТОСТРЕЛ ]]
 	local firing, lastShot = false, 0
 
 	local function setTrigger(down)
@@ -3214,7 +3210,7 @@ local function setupCombatAndESP()
 	end)
 end
 
--- [[ ВИЗУАЛЫ, ПИТОМЦЫ И МНОГОСЛОЙНЫЕ ЛЕДЯНЫЕ КРЫЛЬЯ (С АВТОСКРЫТИЕМ В 1-М ЛИЦЕ) ]]
+-- [[ ВИЗУАЛЫ, ПИТОМЦЫ И МНОГОСЛОЙНЫЕ ЛЕДЯНЫЕ КРЫЛЬЯ ]]
 local function setupVisualsAndPets()
 	local aimToggle, aimSlider, aimChoice = CTX.aimToggle, CTX.aimSlider, CTX.aimChoice
 
@@ -3279,7 +3275,6 @@ local function setupVisualsAndPets()
 		})
 	end
 
-	-- Watermark сдвинут правее, чтобы не пересекаться с иконками Roblox и таймером записи
 	local wmFrame = create("Frame", {
 		Name = "Watermark",
 		Position = UDim2.fromOffset(175, 10),
@@ -3432,12 +3427,11 @@ local function setupVisualsAndPets()
 		end
 	end
 
-	-- [[ АККУРАТНЫЕ 3D ПИТОМЦЫ С ЧИСТОЙ ГЕОМЕТРИЕЙ ]]
 	local petData = { model = nil, key = nil, pos = nil, core = nil, pe = nil, trail = nil, parts = {}, orbiters = {} }
 	local function destroyPet()
 		if petData.model then pcall(function() petData.model:Destroy() end) end
 		petData.model, petData.key, petData.core, petData.pe, petData.trail = nil, nil, nil, nil, nil
-		table.clear(petData.parts); table.clear(petData.orbiters)
+		clearTable(petData.parts); clearTable(petData.orbiters)
 	end
 
 	local function mkSmoothPart(parent, size, col, mat, transp, meshType)
@@ -3506,7 +3500,6 @@ local function setupVisualsAndPets()
 				table.insert(petData.orbiters, { Part = sp, Radius = 0.78, Speed = 3.0, Phase = (i - 1) * (math.pi * 2 / 3), Tilt = -0.4 })
 			end
 		else
-			-- Крылатая сфера с тонкими перьями
 			core.Size = Vector3.new(0.55, 0.55, 0.55); core.Color = PALETTE.White
 			local aura = mkSmoothPart(m, Vector3.new(0.75, 0.75, 0.75), PALETTE.Ice, Enum.Material.ForceField, 0.25, Enum.MeshType.Sphere)
 			table.insert(petData.parts, { Part = aura, Off = CFrame.new(), SpinY = 1.2 })
@@ -3523,13 +3516,12 @@ local function setupVisualsAndPets()
 		end
 	end
 
-	-- [[ МНОГОСЛОЙНЫЕ ЛЕДЯНЫЕ КРЫЛЬЯ (ПЕРЬЯ) И ШАПКИ ]]
 	local charCos = { hat = nil, wings = nil, trail = nil, trailA0 = nil, trailA1 = nil, wingWelds = {}, char = nil, hatType = nil }
 	local function clearCharCosmetics()
 		for _, k in ipairs({ "hat", "wings", "trail", "trailA0", "trailA1" }) do
 			if charCos[k] then pcall(function() charCos[k]:Destroy() end); charCos[k] = nil end
 		end
-		table.clear(charCos.wingWelds)
+		clearTable(charCos.wingWelds)
 		charCos.hatType = nil
 	end
 
@@ -3581,11 +3573,10 @@ local function setupVisualsAndPets()
 			pcall(function() charCos.hat:Destroy() end); charCos.hat, charCos.hatType = nil, nil
 		end
 
-		-- Многослойные ледяные крылья из 5 изогнутых перьев на сторону
 		if AIM.IceWings and torso then
 			if not charCos.wings or not charCos.wings.Parent then
 				local wm = Instance.new("Model"); wm.Name = "KlyrixWings"; wm.Parent = cosmeticsFolder
-				table.clear(charCos.wingWelds)
+				clearTable(charCos.wingWelds)
 				local featherSpecs = {
 					{ Len = 2.6, H = 0.32, Y = 0.75, Z = 0.95, Yaw = 34, Roll = 28, Col = PALETTE.Ice, Mat = Enum.Material.Neon, Tr = 0.2 },
 					{ Len = 2.35, H = 0.30, Y = 0.42, Z = 1.05, Yaw = 36, Roll = 14, Col = PALETTE.White, Mat = Enum.Material.ForceField, Tr = 0.15 },
@@ -3606,7 +3597,7 @@ local function setupVisualsAndPets()
 		elseif charCos.wings then
 			pcall(function() charCos.wings:Destroy() end)
 			charCos.wings = nil
-			table.clear(charCos.wingWelds)
+			clearTable(charCos.wingWelds)
 		end
 
 		if AIM.BodyTrail and hrp then
@@ -3629,7 +3620,6 @@ local function setupVisualsAndPets()
 		end
 	end
 
-	-- Автоскрытие косметики и питомца от 1-го лица (чтобы не лезли в прицел)
 	local lastHideFP = false
 	local function setCosmeticsHiddenFP(hide)
 		if hide == lastHideFP then return end
@@ -3699,7 +3689,7 @@ local function setupVisualsAndPets()
 		syncSnow3D()
 		ensurePet()
 		syncCharCosmetics()
-		lastHideFP = not lastHideFP -- форсируем пересчёт видимости
+		lastHideFP = not lastHideFP
 		if not AIM.HandChams then restoreChams() end
 	end
 
@@ -3725,7 +3715,6 @@ local function setupVisualsAndPets()
 			wmText.Text = string.format("❄ KLYRIX %s  |  %d FPS  |  %d ms  |  %s", CONFIG.Version, lastFps, ping, pm[1])
 		end
 
-		-- Проверяем, находимся ли в режиме от 1-го лица
 		local cam = workspace.CurrentCamera
 		local head = player.Character and player.Character:FindFirstChild("Head")
 		local isFP = false
@@ -3791,7 +3780,7 @@ local function setupVisualsAndPets()
 	end)
 end
 
--- [[ АВТОФАРМ 1v1: PLAY → 1v1 → КАРТА → ОРУЖИЕ → ОБХОД СТЕН → БОЙ + АВТО-ИНЖЕКТ ]]
+-- [[ АВТОФАРМ 1v1 + АВТО-ИНЖЕКТ ]]
 local function setupAutoFarm()
 	local aimToggle, aimSlider, aimChoice = CTX.aimToggle, CTX.aimSlider, CTX.aimChoice
 	local farmStatusLbl, injStatusLbl
@@ -3852,7 +3841,6 @@ local function setupAutoFarm()
 		return nil
 	end
 
-	-- Ставим в очередь СРАЗУ при включении Автофарма (ровно 1 раз на сервер, без дублей)
 	local function syncAutoInject(manual)
 		local shouldAuto = AIM.AutoInject and AIM.AutoFarm
 		setAutoFlag(shouldAuto)
@@ -3901,7 +3889,6 @@ local function setupAutoFarm()
 		end)
 	end))
 
-	-- UI вкладки Автофарм
 	do
 		local fLeft, fRight = createTwoCards(farmPage, "Автофарм 1v1", "Инжектор и статус")
 		aimToggle(fLeft, "Включить Автофарм", "AutoFarm")
@@ -3918,7 +3905,7 @@ local function setupAutoFarm()
 		aimToggle(fRight, "Авто-инжект (Delta / Xeno)", "AutoInject")
 		injStatusLbl = addInfoText(fRight, "Инжектор: " .. getExecutorName(), PALETTE.SubText)
 		addInfoText(fRight, "В лобби жмёт Play → 1v1 (не стоит в центре), на арене сам выбирает карту и пушки, в бою обходит стены.", PALETTE.SubText)
-		addButton(fRight, "Принудительно нажать Play → 1v1", function()
+		addButton(fRight, "Нажать Play → 1v1 сейчас", function()
 			local st = CTX.scanRivalsState()
 			if st.mode1v1Btn then clickGuiButton(st.mode1v1Btn)
 			elseif st.playBtn then clickGuiButton(st.playBtn)
@@ -3931,7 +3918,6 @@ local function setupAutoFarm()
 		aimSlider(fSliders, "Скорость стрейфа", "FarmStrafeSpeed", 1, 10, 1, "")
 	end
 
-	-- Навигация с обходом стен через PathfindingService
 	local nav = { waypoints = {}, idx = 1, lastCalc = 0, computing = false }
 	local function updatePathTo(startPos, goalPos)
 		local now = os.clock()
@@ -3972,7 +3958,6 @@ local function setupAutoFarm()
 		local phase = st.phase
 		local now = os.clock()
 
-		-- 1. ЛОББИ: жмём Play -> 1v1 (не бегаем в центр хаба)
 		if phase == "LOBBY" then
 			CTX.farmTarget = nil
 			if CTX.stopFiring then CTX.stopFiring() end
@@ -3994,14 +3979,12 @@ local function setupAutoFarm()
 			return
 		end
 
-		-- 2. ПОИСК МАТЧА (уже в очереди VS)
 		if phase == "QUEUE" then
 			CTX.farmTarget = nil
 			if farmStatusLbl then farmStatusLbl.Text = "Статус: Поиск соперника 1v1..." end
 			return
 		end
 
-		-- 3. ГОЛОСОВАНИЕ ЗА КАРТУ
 		if phase == "MAPVOTE" then
 			CTX.farmTarget = nil
 			if AIM.AutoMapVote and #st.mapBtns > 0 and now - lastActionAt >= 1.0 then
@@ -4015,7 +3998,6 @@ local function setupAutoFarm()
 			return
 		end
 
-		-- 4. ВЫБОР ОРУЖИЯ (Map: Arena -> Primary / Secondary / Melee / Utility)
 		if phase == "LOADOUT" then
 			CTX.farmTarget = nil
 			if AIM.AutoBestWeapon and #st.weaponBtns > 0 and now - lastActionAt >= 0.48 then
@@ -4029,7 +4011,6 @@ local function setupAutoFarm()
 			return
 		end
 
-		-- 5. КОНЕЦ РАУНДА / СМЕРТЬ / ПОДГОТОВКА
 		if phase == "ROUND_END" or phase == "DEAD" or phase == "PREP" then
 			CTX.farmTarget = nil
 			if CTX.stopFiring then CTX.stopFiring() end
@@ -4043,7 +4024,6 @@ local function setupAutoFarm()
 			return
 		end
 
-		-- 6. БОЙ: ищем врага и двигаемся по маршруту с обходом стен
 		local char = player.Character
 		local hum = char and CTX.aliveHumanoid(char)
 		local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -4087,7 +4067,6 @@ local function setupAutoFarm()
 		local right = Vector3.new(-dirToEnemy.Z, 0, dirToEnemy.X)
 
 		if not canSee then
-			-- Враг за стеной: обходим препятствия по PathfindingService
 			updatePathTo(hrp.Position, enemyRoot.Position)
 			local moveVec = dirToEnemy
 			local wp = nav.waypoints[nav.idx]
@@ -4110,7 +4089,6 @@ local function setupAutoFarm()
 				hum.Jump = true
 			end
 		else
-			-- Прямая видимость: держим дистанцию и стрейфимся
 			local strafeFreq = (AIM.FarmStrafeSpeed or 4) * (AIM.AutoFarmMode == "Rage" and 0.9 or 0.5)
 			local strafeSign = math.sin(now * strafeFreq) >= 0 and 1 or -1
 			local moveVec
@@ -4129,9 +4107,16 @@ local function setupAutoFarm()
 	end))
 end
 
-pcall(setupCombatAndESP)
-pcall(setupVisualsAndPets)
-pcall(setupAutoFarm)
+local function safeRun(name, fn)
+	local ok, err = pcall(fn)
+	if not ok then
+		warn("[KLYRIX SNOW] Ошибка модуля " .. name .. ":", err)
+	end
+end
+
+safeRun("CombatAndESP", setupCombatAndESP)
+safeRun("VisualsAndPets", setupVisualsAndPets)
+safeRun("AutoFarm", setupAutoFarm)
 
 -- [[ ВКЛАДКА НАСТРОЙКИ ]]
 do
@@ -4282,11 +4267,19 @@ task.spawn(function()
 end)
 
 setMenuVisible(false)
+notify("Klyrix Snow " .. CONFIG.Version, "Скрипт загружен. Жми ❄ или G.", 3)
 ]====]
 
 local fn, err = loadstring(__SNOWHUB_BODY)
 if fn then
 	fn(__SNOWHUB_BODY, false)
 else
-	warn("[KLYRIX SNOW] Ошибка запуска:", err)
+	warn("[KLYRIX SNOW] Ошибка компиляции:", err)
+	pcall(function()
+		game:GetService("StarterGui"):SetCore("SendNotification", {
+			Title = "KLYRIX SNOW Ошибка",
+			Text = tostring(err),
+			Duration = 8,
+		})
+	end)
 end
