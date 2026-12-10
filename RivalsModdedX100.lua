@@ -128,7 +128,7 @@ local ACCENTS = {
 local CONFIG = {
 	Title = "KLYRIX SNOW",
 	Subtitle = "New Year",
-	Version = "v13.0",
+	Version = "v13.1",
 	ToggleKey = Enum.KeyCode.G,
 	HideAllKey = Enum.KeyCode.P,
 	Accent = "Ice",
@@ -190,10 +190,12 @@ local CTX = {
 	onEnemyHit = nil,
 	onEnemyKill = nil,
 	onConfigChanged = nil,
+	applyConfig = nil,
 	quickBarRef = nil,
 	gamePhase = "LOBBY",
 	inMatch = false,
 	queueActive = false,
+	farmTarget = nil,
 	hitFlashUntil = setmetatable({}, { __mode = "k" }),
 }
 
@@ -319,7 +321,41 @@ local function isGuiReallyVisible(inst)
 		end
 		cur = cur.Parent
 	end
-	return cur == playerGui
+	if cur ~= playerGui then return false end
+	if inst:IsA("GuiObject") then
+		local sz = inst.AbsoluteSize
+		if sz.X < 6 or sz.Y < 6 then return false end
+	end
+	return true
+end
+
+local function cleanLabelText(raw)
+	if type(raw) ~= "string" or raw == "" then return "" end
+	local noTags = string.gsub(raw, "<[^>]+>", "")
+	local oneLine = string.gsub(noTags, "[%c]+", " ")
+	local trimmed = string.gsub(oneLine, "^%s*(.-)%s*$", "%1")
+	return string.upper(trimmed)
+end
+
+-- Проверка, что контейнер реально отображает контент (не пустая заглушка с Visible=true)
+local function hasVisibleContent(container)
+	if not container or not isGuiReallyVisible(container) then return false end
+	if (container:IsA("TextLabel") or container:IsA("TextButton")) and cleanLabelText(container.Text) ~= "" then
+		return true
+	end
+	for _, d in ipairs(container:GetDescendants()) do
+		if d:IsA("TextLabel") or d:IsA("TextButton") then
+			if d.TextTransparency < 0.95 and cleanLabelText(d.Text) ~= "" and isGuiReallyVisible(d) then
+				return true
+			end
+		elseif d:IsA("ImageLabel") or d:IsA("ImageButton") then
+			if d.Image ~= "" and d.ImageTransparency < 0.95 and isGuiReallyVisible(d) then
+				local sz = d.AbsoluteSize
+				if sz.X >= 12 and sz.Y >= 12 then return true end
+			end
+		end
+	end
+	return false
 end
 
 -- [[ ПРЯМОЙ ДОСТУП К REMOTES И UI-УЗЛАМ ПРОЕКТА (БЕЗ КООРДИНАТ И ЭМУЛЯЦИИ ВВОДА) ]]
@@ -407,51 +443,24 @@ local function isExcludedMobileInput(inst)
 	return false
 end
 
--- Поиск реального GuiButton по имени, тегам или тексту внутри MainGui / PanelsGui.Pages
-local function findProjectGuiButton(nameKeywords, onlyVisible)
-	local roots = {}
-	local mainGui = playerGui:FindFirstChild("MainGui")
-	if mainGui then
-		local mf = mainGui:FindFirstChild("MainFrame")
-		if mf then table.insert(roots, mf) end
-		table.insert(roots, mainGui)
+local function bestGuiButtonHost(desc)
+	local cur = desc
+	for _ = 1, 6 do
+		if not cur or cur == playerGui then break end
+		if cur:IsA("GuiButton") and not isExcludedMobileInput(cur) then
+			return cur
+		end
+		cur = cur.Parent
 	end
-	local panelsGui = playerGui:FindFirstChild("PanelsGui")
-	if panelsGui then
-		local pages = panelsGui:FindFirstChild("Pages")
-		if pages then table.insert(roots, pages) end
-		table.insert(roots, panelsGui)
-	end
-
-	for _, root in ipairs(roots) do
-		for _, desc in ipairs(root:GetDescendants()) do
-			if desc:IsA("GuiButton") and not isExcludedMobileInput(desc) then
-				if not onlyVisible or isGuiReallyVisible(desc) then
-					local ln = string.lower(desc.Name)
-					for _, kw in ipairs(nameKeywords) do
-						if string.find(ln, kw, 1, true) then
-							return desc
-						end
-					end
-					if hasTagMatch(desc, nameKeywords) then
-						return desc
-					end
-					if desc:IsA("TextButton") and desc.Text ~= "" then
-						local lt = string.lower(desc.Text)
-						for _, kw in ipairs(nameKeywords) do
-							if string.find(lt, kw, 1, true) then
-								return desc
-							end
-						end
-					end
-				end
-			end
+	if desc and desc.Parent then
+		local sib = desc.Parent:FindFirstChildWhichIsA("GuiButton")
+		if sib and not isExcludedMobileInput(sib) then
+			return sib
 		end
 	end
 	return nil
 end
 
--- Вызов UI-событий самого GuiButton без экранных координат и эмуляции ввода
 local function triggerGuiButtonEvent(btn)
 	if not btn or not btn:IsA("GuiButton") or isExcludedMobileInput(btn) then
 		return false
@@ -470,7 +479,6 @@ local function triggerGuiButtonEvent(btn)
 	return fired
 end
 
--- Поиск мобильных кнопок прицела/выстрела внутри MainGui.MobileInputs.Buttons без захвата JoystickArea
 local function findMobileActionButtons()
 	local result = { shoot = nil, aim = nil }
 	local mainGui = playerGui:FindFirstChild("MainGui")
@@ -1803,7 +1811,7 @@ local setPage = createTab("Настройки", "⚙")
 local homeSessionLbl
 do
 	local cLeft, cRight = createTwoCards(homePage, "Klyrix × Snow Hub " .. CONFIG.Version, "Управление")
-	addInfoText(cLeft, "Прямая работа через ReplicatedStorage.Remotes (Matchmaking / Duels) и поиск узлов MainGui / PanelsGui без экранных кликов.", PALETTE.Text)
+	addInfoText(cLeft, "Точный детектор фаз, автофарм 1v1 через Remotes + firesignal, ходьба/стрейф в RenderStep после ControlModule.", PALETTE.Text)
 	addInfoText(cLeft, "Sticky Lock-On по полному телу с проверкой стен через workspace:Raycast без рывков камеры.", PALETTE.Gold)
 	homeSessionLbl = addInfoText(cLeft, "В игре: 00:00", PALETTE.SubText)
 
@@ -1916,16 +1924,104 @@ cosmeticsFolder.Name = "KlyrixSnowCosmetics"
 cosmeticsFolder.Parent = workspace
 CTX.cosmeticsFolder = cosmeticsFolder
 
--- [[ СКАНЕР СОСТОЯНИЯ ИГРЫ ПО ТОЧНЫМ ПУТЯМ GUI И REMOTES ]]
+-- [[ ТОЧНЫЙ ДЕТЕКТОР ФАЗ И СКАНЕР ДОСТУПНЫХ КАРТ / ОРУЖИЯ ]]
+local MAP_SCORES = {
+	ARENA = { Name = "Arena", Score = 100 },
+	DELTA = { Name = "Delta", Score = 90 },
+	GATE = { Name = "Gate", Score = 85 },
+	WESTOWN = { Name = "Westown", Score = 82 },
+	BACKROOMS = { Name = "Backrooms", Score = 80 },
+	BRAWL = { Name = "Brawl", Score = 78 },
+	BRIDGE = { Name = "Bridge", Score = 76 },
+	CHESS = { Name = "Chess", Score = 74 },
+	CLASH = { Name = "Clash", Score = 72 },
+	SPLASH = { Name = "Splash", Score = 70 },
+	VILLAGE = { Name = "Village", Score = 68 },
+	STUDIO = { Name = "Studio", Score = 66 },
+	STATION = { Name = "Station", Score = 64 },
+	DOCKS = { Name = "Docks", Score = 62 },
+	CROSSROADS = { Name = "Crossroads", Score = 60 },
+	BATTLEGROUND = { Name = "Battleground", Score = 58 },
+	CONSTRUCTION = { Name = "Construction", Score = 56 },
+	RANDOM = { Name = "Random", Score = 10 },
+}
+
+local WEAPON_SCORES = {
+	["ASSAULT RIFLE"] = { Name = "Assault Rifle", Score = 100 },
+	["SNIPER"] = { Name = "Sniper", Score = 96 },
+	["BURST RIFLE"] = { Name = "Burst Rifle", Score = 94 },
+	["PAINTBALL GUN"] = { Name = "Paintball Gun", Score = 92 },
+	["MINIGUN"] = { Name = "Minigun", Score = 91 },
+	["ENERGY RIFLE"] = { Name = "Energy Rifle", Score = 90 },
+	["RPG"] = { Name = "RPG", Score = 88 },
+	["SHOTGUN"] = { Name = "Shotgun", Score = 85 },
+	["FLAMETHROWER"] = { Name = "Flamethrower", Score = 84 },
+	["CROSSBOW"] = { Name = "Crossbow", Score = 82 },
+	["BOW"] = { Name = "Bow", Score = 80 },
+	["GRENADE LAUNCHER"] = { Name = "Grenade Launcher", Score = 79 },
+	["GUNBLADE"] = { Name = "Gunblade", Score = 79 },
+	["UZI"] = { Name = "Uzi", Score = 78 },
+	["REVOLVER"] = { Name = "Revolver", Score = 76 },
+	["EXOGUN"] = { Name = "Exogun", Score = 75 },
+	["SLINGSHOT"] = { Name = "Slingshot", Score = 74 },
+	["HANDGUN"] = { Name = "Handgun", Score = 72 },
+	["WILDCAT"] = { Name = "Wildcat", Score = 71 },
+	["SHORTY"] = { Name = "Shorty", Score = 70 },
+	["DAGGERS"] = { Name = "Daggers", Score = 68 },
+	["SPRAY"] = { Name = "Spray", Score = 64 },
+	["FLARE GUN"] = { Name = "Flare Gun", Score = 62 },
+	["KATANA"] = { Name = "Katana", Score = 60 },
+	["SCYTHE"] = { Name = "Scythe", Score = 58 },
+	["CHAINSAW"] = { Name = "Chainsaw", Score = 56 },
+	["KNIFE"] = { Name = "Knife", Score = 54 },
+	["BATTLE AXE"] = { Name = "Battle Axe", Score = 52 },
+	["RIOT SHIELD"] = { Name = "Riot Shield", Score = 50 },
+	["FISTS"] = { Name = "Fists", Score = 48 },
+	["TROWEL"] = { Name = "Trowel", Score = 47 },
+	["MEDKIT"] = { Name = "Medkit", Score = 46 },
+	["MOLOTOV"] = { Name = "Molotov", Score = 44 },
+	["GRENADE"] = { Name = "Grenade", Score = 42 },
+	["WAR HORN"] = { Name = "War Horn", Score = 40 },
+	["FLASHBANG"] = { Name = "Flashbang", Score = 38 },
+	["FREEZE RAY"] = { Name = "Freeze Ray", Score = 37 },
+	["SATCHEL"] = { Name = "Satchel", Score = 36 },
+	["SMOKE GRENADE"] = { Name = "Smoke Grenade", Score = 34 },
+	["SUBSPACE TRIPMINE"] = { Name = "Subspace Tripmine", Score = 33 },
+	["RANDOM"] = { Name = "Random", Score = 10 },
+}
+
 local uiScan = {
 	at = 0,
 	phase = "LOBBY",
+	playBtn = nil,
+	mode1v1Btn = nil,
+	queueConfirmBtn = nil,
+	availableMaps = {},
+	availableWeapons = {},
+	confirmBtn = nil,
+	rematchBtn = nil,
+	hubBtn = nil,
 	mobileButtons = { shoot = nil, aim = nil },
 }
 
+local function isIgnoredForPhaseScan(desc, mainGui)
+	if desc:IsDescendantOf(gui) or desc:IsDescendantOf(hud) then return true end
+	if mainGui then
+		local pl = mainGui:FindFirstChild("PlayerList")
+		if pl and (desc == pl or desc:IsDescendantOf(pl)) then return true end
+		local mi = mainGui:FindFirstChild("MobileInputs")
+		if mi and (desc == mi or desc:IsDescendantOf(mi)) then return true end
+		local wm = mainGui:FindFirstChild("WarningMessages")
+		if wm and (desc == wm or desc:IsDescendantOf(wm)) then return true end
+	end
+	local tg = playerGui:FindFirstChild("TouchGui")
+	if tg and (desc == tg or desc:IsDescendantOf(tg)) then return true end
+	return false
+end
+
 local function scanProjectState()
 	local now = os.clock()
-	if now - uiScan.at < 0.2 then return uiScan end
+	if now - uiScan.at < 0.18 then return uiScan end
 	uiScan.at = now
 
 	uiScan.mobileButtons = findMobileActionButtons()
@@ -1936,34 +2032,101 @@ local function scanProjectState()
 	local rangeGui = playerGui:FindFirstChild("ShootingRangeGui")
 	local tpGui = playerGui:FindFirstChild("TeleportingGui")
 
-	local teleporting = (tpGui and tpGui.Enabled)
-		or (mainGui and mainGui:FindFirstChild("Teleporting") and isGuiReallyVisible(mainGui.Teleporting))
-	local inRange = rangeGui and rangeGui.Enabled
-	local countdownVis = mainGui and mainGui:FindFirstChild("MatchmakingCountdown") and isGuiReallyVisible(mainGui.MatchmakingCountdown)
+	local teleporting = (tpGui and tpGui.Enabled and hasVisibleContent(tpGui))
+		or (mainGui and hasVisibleContent(mainGui:FindFirstChild("Teleporting")))
+	local inRange = (rangeGui and rangeGui.Enabled and hasVisibleContent(rangeGui)) or false
+	local countdownActive = (mainGui and hasVisibleContent(mainGui:FindFirstChild("MatchmakingCountdown"))) or false
 
-	local hasLobbyUI, hasMapVoteUI, hasWeaponUI, hasRoundEndUI = false, false, false, false
+	local hasPlay, hasToDuels, hasLobbyMenu, hasTryOut = false, false, false, false
+	local hasQueueText, hasMapHeader, hasSwitchWeapons, hasRoundEnd = false, false, false, false
+	local playBtn, mode1v1Btn, queueConfirmBtn, confirmBtn, rematchBtn, hubBtn = nil, nil, nil, nil, nil, nil
+	local availableMaps, availableWeapons = {}, {}
+	local seenMaps, seenWeapons = {}, {}
 
-	local function inspectContainer(root)
-		if not root then return end
+	local roots = {}
+	if mainGui then table.insert(roots, mainGui) end
+	if pages then table.insert(roots, pages)
+	elseif panelsGui then table.insert(roots, panelsGui) end
+	if #roots == 0 then table.insert(roots, playerGui) end
+
+	for _, root in ipairs(roots) do
 		for _, desc in ipairs(root:GetDescendants()) do
-			if desc:IsA("GuiObject") and isGuiReallyVisible(desc) then
-				local ln = string.lower(desc.Name)
-				local lt = (desc:IsA("TextLabel") or desc:IsA("TextButton")) and string.lower(desc.Text or "") or ""
-				if string.find(ln, "vote", 1, true) or string.find(ln, "mapselect", 1, true) or string.find(lt, "vote map", 1, true) then
-					hasMapVoteUI = true
-				elseif string.find(ln, "loadout", 1, true) or string.find(ln, "weaponpick", 1, true) or string.find(ln, "switchitems", 1, true) or string.find(lt, "switch weapons", 1, true) then
-					hasWeaponUI = true
-				elseif string.find(ln, "rematch", 1, true) or string.find(ln, "playagain", 1, true) or string.find(ln, "roundend", 1, true) or lt == "rematch" or lt == "play again" or lt == "back to hub" then
-					hasRoundEndUI = true
-				elseif string.find(ln, "play", 1, true) or string.find(ln, "queue", 1, true) or lt == "play" or lt == "1v1" then
-					hasLobbyUI = true
+			if isIgnoredForPhaseScan(desc, mainGui) then continue end
+			if not (desc:IsA("TextLabel") or desc:IsA("TextButton")) then continue end
+			if not isGuiReallyVisible(desc) then continue end
+
+			local ut = cleanLabelText(desc.Text)
+			if ut == "" then continue end
+
+			if ut == "PLAY" then
+				local btn = bestGuiButtonHost(desc)
+				if btn then
+					hasPlay = true
+					playBtn = btn
+				end
+			elseif ut == "TO DUELS" then
+				hasToDuels = true
+			elseif string.find(ut, "TRY OUT ANY WEAPON", 1, true) then
+				hasTryOut = true
+			elseif ut == "BACKPACK" or ut == "SHOP" or ut == "PASS" or ut == "TASKS" or ut == "COSMETICS" then
+				hasLobbyMenu = true
+			elseif ut == "1V1" or ut == "1 V 1" or (string.find(ut, "1V1", 1, true) and #ut <= 14 and not string.find(ut, "WIN", 1, true) and not string.find(ut, "STREAK", 1, true)) then
+				local btn = bestGuiButtonHost(desc)
+				if btn then
+					mode1v1Btn = btn
+					hasLobbyMenu = true
+				end
+			elseif ut == "JOIN QUEUE" or ut == "FIND MATCH" or ut == "START QUEUE" then
+				queueConfirmBtn = bestGuiButtonHost(desc)
+				hasLobbyMenu = true
+			elseif string.find(ut, "SEARCHING FOR", 1, true) or string.find(ut, "FINDING MATCH", 1, true) or string.find(ut, "MATCHMAKING", 1, true) or string.find(ut, "CANCEL QUEUE", 1, true) then
+				hasQueueText = true
+			elseif string.sub(ut, 1, 4) == "MAP:" or ut == "CHOOSE LOADOUT" or ut == "PICK WEAPONS" then
+				hasMapHeader = true
+			elseif ut == "SWITCH WEAPONS" then
+				hasSwitchWeapons = true
+			elseif ut == "ROUND WON" or ut == "ROUND LOST" or ut == "VICTORY" or ut == "DEFEAT" or ut == "MATCH OVER" then
+				hasRoundEnd = true
+			end
+
+			if ut == "READY" or ut == "CONFIRM" or ut == "LOCK IN" then
+				confirmBtn = bestGuiButtonHost(desc) or confirmBtn
+			elseif ut == "REMATCH" or ut == "PLAY AGAIN" then
+				hasRoundEnd = true
+				rematchBtn = bestGuiButtonHost(desc) or rematchBtn
+			elseif ut == "BACK TO HUB" or ut == "RETURN TO LOBBY" or ut == "RETURN TO HUB" or ut == "LOBBY" then
+				hubBtn = bestGuiButtonHost(desc) or hubBtn
+			end
+
+			local cleanMap = string.gsub(ut, "%s*%[.*%]", "")
+			local mapInfo = MAP_SCORES[cleanMap]
+			if mapInfo and not seenMaps[cleanMap] then
+				local btn = bestGuiButtonHost(desc)
+				if btn then
+					seenMaps[cleanMap] = true
+					table.insert(availableMaps, { Key = cleanMap, Name = mapInfo.Name, Score = mapInfo.Score, Btn = btn })
+				end
+			end
+
+			local wepInfo = WEAPON_SCORES[ut]
+			if wepInfo and not seenWeapons[ut] then
+				local btn = bestGuiButtonHost(desc)
+				if btn then
+					seenWeapons[ut] = true
+					table.insert(availableWeapons, { Key = ut, Name = wepInfo.Name, Score = wepInfo.Score, Btn = btn })
 				end
 			end
 		end
 	end
 
-	if mainGui then inspectContainer(mainGui:FindFirstChild("MainFrame") or mainGui) end
-	if pages then inspectContainer(pages) end
+	uiScan.playBtn = playBtn
+	uiScan.mode1v1Btn = mode1v1Btn
+	uiScan.queueConfirmBtn = queueConfirmBtn
+	uiScan.confirmBtn = confirmBtn
+	uiScan.rematchBtn = rematchBtn
+	uiScan.hubBtn = hubBtn
+	uiScan.availableMaps = availableMaps
+	uiScan.availableWeapons = availableWeapons
 
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -1975,25 +2138,37 @@ local function scanProjectState()
 		end
 	end
 
+	local hasEnemyAlive = false
+	if CTX.getTargets and CTX.isTargetValidCombat then
+		for _, t in ipairs(CTX.getTargets()) do
+			if CTX.isTargetValidCombat(t) then
+				hasEnemyAlive = true
+				break
+			end
+		end
+	end
+
 	local phase = "COMBAT"
 	if teleporting then
 		phase = "TELEPORT"
-	elseif CTX.queueActive or countdownVis then
+	elseif CTX.queueActive or countdownActive or hasQueueText then
 		phase = "QUEUE"
-	elseif inRange then
+	elseif inRange or hasTryOut or (hasToDuels and not hasPlay and not hasLobbyMenu) then
 		phase = "RANGE"
-	elseif hasMapVoteUI then
-		phase = "MAPVOTE"
-	elseif hasWeaponUI then
-		phase = "LOADOUT"
-	elseif hasRoundEndUI then
-		phase = "ROUND_END"
-	elseif hasLobbyUI then
+	elseif hasPlay or (hasToDuels and hasLobbyMenu) or (mode1v1Btn ~= nil and not hasMapHeader) then
 		phase = "LOBBY"
+	elseif hasMapHeader or #availableWeapons >= 3 then
+		phase = "LOADOUT"
+	elseif #availableMaps >= 2 then
+		phase = "MAPVOTE"
+	elseif hasRoundEnd then
+		phase = "ROUND_END"
 	elseif not alive or spectating then
 		phase = "DEAD"
-	elseif char and char:FindFirstChildOfClass("ForceField") ~= nil then
+	elseif hasSwitchWeapons or (char and char:FindFirstChildOfClass("ForceField") ~= nil) then
 		phase = "PREP"
+	elseif hasEnemyAlive then
+		phase = "COMBAT"
 	else
 		phase = "COMBAT"
 	end
@@ -2261,7 +2436,7 @@ local function setupCombatAndESP()
 		applyEditionFaker(false)
 		if not AIM.TurnBody then releaseBody() end
 		if not AIM.FreezeMouse then freezeMouse(false) end
-		if not enabled then clearLockState() end
+		if not enabled and not AIM.AutoFarm then clearLockState() end
 		if CTX.onConfigChanged then CTX.onConfigChanged() end
 		updateUI()
 	end
@@ -2286,7 +2461,7 @@ local function setupCombatAndESP()
 
 	makeQuickRow("Аимбот", function() return enabled end, function()
 		enabled = not enabled
-		if not enabled then clearLockState() end
+		if not enabled and not AIM.AutoFarm then clearLockState() end
 		updateUI()
 	end)
 	makeQuickRow("Сквозь стены", function() return AIM.AimThroughWalls end, function()
@@ -2313,7 +2488,7 @@ local function setupCombatAndESP()
 		local api = addToggle(cardBox, title, getVal(key), function(on)
 			if key == "enabled" then
 				enabled = on
-				if not on then clearLockState() end
+				if not on and not AIM.AutoFarm then clearLockState() end
 			elseif key == "AimThroughWalls" then
 				AIM.AimThroughWalls = on
 				AIM.WallCheck = not on
@@ -2549,7 +2724,7 @@ local function setupCombatAndESP()
 
 		if key == AIM.ToggleKey then
 			enabled = not enabled
-			if not enabled then clearLockState() end
+			if not enabled and not AIM.AutoFarm then clearLockState() end
 			updateUI()
 		elseif key == AIM.AutoShootKey then
 			AIM.AutoShoot = (AIM.AutoShoot == "Off") and "All" or "Off"
@@ -2565,7 +2740,6 @@ local function setupCombatAndESP()
 		if input.UserInputType == AIM.AimHoldButton then
 			holding = false
 			if not AIM.AutoFarm then
-				-- Отпускание захвата: очищаем состояние, камера остаётся ровно там, куда смотрела
 				clearLockState()
 			end
 		end
@@ -2792,6 +2966,7 @@ local function setupCombatAndESP()
 		end
 		return nil
 	end
+	CTX.findBestVisibleBodyPart = findBestVisibleBodyPart
 
 	-- [[ ESP ]]
 	local lastEnemyHP = setmetatable({}, { __mode = "k" })
@@ -3009,7 +3184,6 @@ local function setupCombatAndESP()
 				lockSeenAt = os.clock()
 				return part, current, true
 			end
-			-- При временной потере видимости удерживаем цель в течение LockGrace без сброса угла камеры
 			if os.clock() - lockSeenAt < math.max(AIM.LockGrace, 0.15) and isTargetValidCombat(current) then
 				return nil, current, false
 			end
@@ -3112,7 +3286,7 @@ local function setupCombatAndESP()
 		hum.AutoRotate = false
 
 		local targetCF = CFrame.lookAt(hrp.Position, hrp.Position + flat.Unit)
-		if AIM.BodyTurnMode == "Instant" then
+		if AIM.BodyTurnMode == "Instant" or AIM.AutoFarm then
 			hrp.CFrame = targetCF
 		else
 			hrp.CFrame = hrp.CFrame:Lerp(targetCF, math.clamp(dt * 24, 0, 1))
@@ -3145,10 +3319,10 @@ local function setupCombatAndESP()
 			return
 		end
 
-		local farmCombat = AIM.AutoFarm and CTX.farmTarget ~= nil
+		local farmCombat = AIM.AutoFarm and CTX.farmTarget ~= nil and isTargetValidCombat(CTX.farmTarget)
 		local wantAim
 		if farmCombat then
-			wantAim = true
+			wantAim = aliveHumanoid(player.Character) ~= nil
 		elseif state.allHidden then
 			wantAim = aliveHumanoid(player.Character) ~= nil and isRmbDown()
 		elseif isMobileDevice() then
@@ -3159,18 +3333,25 @@ local function setupCombatAndESP()
 		end
 
 		if not wantAim then
-			-- При отпускании захвата камера остаётся ровно в текущем направлении без отката
 			clearLockState()
 			return
 		end
 
 		local newPart, newTarget, hasLOS = nil, nil, false
-		if farmCombat and isTargetValidCombat(CTX.farmTarget) then
+		if farmCombat then
 			local fp = findBestVisibleBodyPart(cam, CTX.farmTarget.char)
 			if fp then
 				newTarget = CTX.farmTarget
 				newPart = fp
 				hasLOS = true
+			else
+				-- В автофарме поворачиваемся к цели, чтобы видеть путь и сразу наводиться при выходе из-за стены
+				local fallbackPart = getAimPart(CTX.farmTarget.char)
+				if fallbackPart then
+					newTarget = CTX.farmTarget
+					newPart = fallbackPart
+					hasLOS = true
+				end
 			end
 		end
 		if not newPart then
@@ -3191,13 +3372,11 @@ local function setupCombatAndESP()
 			desiredBodyLook = aimLook
 			freezeMouse(AIM.FreezeMouse and not farmCombat)
 		elseif lockedTarget and AIM.StickyTarget and lastStickyLook then
-			-- Sticky-фиксация при потере видимости: удерживаем последний угол камеры без рывков
 			aimLook = lastStickyLook
 			cam.CFrame = lookCFrame(cam.CFrame.Position, lastStickyLook)
 			desiredBodyLook = lastStickyLook
 			freezeMouse(AIM.FreezeMouse and not farmCombat)
 		else
-			-- Цель потеряна: не сбрасываем камеру, просто отпускаем захват на текущем угле
 			clearLockState()
 			return
 		end
@@ -3255,6 +3434,14 @@ local function setupCombatAndESP()
 				mobileFireHeld = false
 				pulseMobileButton(shootBtn, false)
 			end
+		elseif not menuVisible or AIM.AutoFarm then
+			pcall(function()
+				if down then
+					if mouse1press then mouse1press() end
+				else
+					if mouse1release then mouse1release() end
+				end
+			end)
 		end
 	end
 
@@ -3269,7 +3456,7 @@ local function setupCombatAndESP()
 		if state.unloaded then return end
 		local cam = workspace.CurrentCamera
 		local myChar = player.Character
-		if not CTX.inMatch or not cam or not (myChar and aliveHumanoid(myChar)) or menuVisible then
+		if not CTX.inMatch or not cam or not (myChar and aliveHumanoid(myChar)) or (menuVisible and not AIM.AutoFarm) then
 			if firing or mobileFireHeld then setTrigger(false); firing = false end
 			return
 		end
@@ -3311,7 +3498,7 @@ local function setupCombatAndESP()
 			end
 		end
 
-		local maxAngle = AIM.AutoFarm and 16 or (AIM.AutoShootAngle or 10)
+		local maxAngle = AIM.AutoFarm and 18 or (AIM.AutoShootAngle or 10)
 		for _, part in ipairs(candidates) do
 			local dir = (aimPosition(part) - cam.CFrame.Position).Unit
 			local dot = math.clamp(aimDir:Dot(dir), -1, 1)
@@ -3337,7 +3524,7 @@ local function setupCombatAndESP()
 	trackConn(RunService.Heartbeat:Connect(function()
 		local char = player.Character
 		local hum = char and aliveHumanoid(char)
-		if not hum or menuVisible or not CTX.inMatch then
+		if not hum or (menuVisible and not AIM.AutoFarm) or not CTX.inMatch then
 			if crouchedState and char then
 				crouchedState = false
 				pcall(function() char:SetAttribute("Crouching", false) end)
@@ -3951,14 +4138,13 @@ local function setupVisualsAndPets()
 	end)
 end
 
--- [[ АВТОФАРМ 1v1 НА ПРЯМЫХ REMOTES + UI FALLBACK БЕЗ ЭКРАННЫХ КЛИКОВ ]]
+-- [[ АВТОФАРМ 1v1: ПРЯМЫЕ REMOTES + FIRESIGNAL + ХОДЬБА В RENDERSTEP ПОСЛЕ CONTROLMODULE ]]
 local function setupAutoFarm()
 	local aimToggle, aimSlider, aimChoice = CTX.aimToggle, CTX.aimSlider, CTX.aimChoice
 	local farmStatusLbl, injStatusLbl
 
 	resolveRemotes()
 
-	-- Отслеживание статуса очереди через UpdateQueueStatus
 	if GameNet.Matchmaking.UpdateQueueStatus and GameNet.Matchmaking.UpdateQueueStatus:IsA("RemoteEvent") then
 		trackConn(GameNet.Matchmaking.UpdateQueueStatus.OnClientEvent:Connect(function(statusData)
 			if type(statusData) == "boolean" then
@@ -3980,48 +4166,97 @@ local function setupAutoFarm()
 		return { AIM.PrimaryWeapon, AIM.SecondaryWeapon, AIM.MeleeWeapon, AIM.UtilityWeapon }
 	end
 
-	local function requestJoin1v1()
+	local function requestJoin1v1(st)
 		resolveRemotes()
-		local sent = safeFireRemote(GameNet.Matchmaking.JoinQueue, "1v1")
-		if not sent then
-			local btn = findProjectGuiButton({ "1v1", "joinqueue", "play" }, true)
-			if btn then triggerGuiButtonEvent(btn) end
+		safeFireRemote(GameNet.Matchmaking.JoinQueue, "1v1")
+		if st then
+			if st.queueConfirmBtn then
+				triggerGuiButtonEvent(st.queueConfirmBtn)
+			elseif st.mode1v1Btn then
+				triggerGuiButtonEvent(st.mode1v1Btn)
+			elseif st.playBtn then
+				triggerGuiButtonEvent(st.playBtn)
+			end
 		end
 	end
 
-	local function requestVoteMap()
+	local function requestVoteMap(st)
 		resolveRemotes()
-		local mapName = AIM.PreferredMap or "Arena"
-		local sent = safeFireRemote(GameNet.Duels.Vote, mapName)
-		if not sent then
-			local btn = findProjectGuiButton({ string.lower(mapName), "random" }, true)
-			if btn then triggerGuiButtonEvent(btn) end
+		local wantedKey = string.upper(AIM.PreferredMap or "Arena")
+		local chosenName = AIM.PreferredMap or "Arena"
+		local chosenBtn = nil
+
+		if st and #st.availableMaps > 0 then
+			for _, m in ipairs(st.availableMaps) do
+				if m.Key == wantedKey then
+					chosenName = m.Name
+					chosenBtn = m.Btn
+					break
+				end
+			end
+			if not chosenBtn then
+				table.sort(st.availableMaps, function(a, b) return a.Score > b.Score end)
+				chosenName = st.availableMaps[1].Name
+				chosenBtn = st.availableMaps[1].Btn
+			end
 		end
+
+		safeFireRemote(GameNet.Duels.Vote, chosenName)
+		if chosenBtn then
+			triggerGuiButtonEvent(chosenBtn)
+		end
+		return chosenName
 	end
 
-	local function requestPickLoadout()
+	local function requestPickLoadout(st)
 		resolveRemotes()
 		local loadout = getPreferredWeaponList()
 		safeFireRemote(GameNet.Duels.PickWeaponsAheadOfTime, loadout)
 		safeFireRemote(GameNet.Duels.SwitchItems, loadout[1])
-		local btn = findProjectGuiButton({ string.lower(loadout[1]), "confirm", "ready" }, true)
-		if btn then triggerGuiButtonEvent(btn) end
+
+		local pickedName = loadout[1]
+		if st and #st.availableWeapons > 0 then
+			local pickedBtn = nil
+			for _, wanted in ipairs(loadout) do
+				local wu = string.upper(wanted or "")
+				for _, w in ipairs(st.availableWeapons) do
+					if w.Key == wu then
+						pickedBtn = w.Btn
+						pickedName = w.Name
+						break
+					end
+				end
+				if pickedBtn then break end
+			end
+			if not pickedBtn then
+				table.sort(st.availableWeapons, function(a, b) return a.Score > b.Score end)
+				pickedBtn = st.availableWeapons[1].Btn
+				pickedName = st.availableWeapons[1].Name
+			end
+			if pickedBtn then
+				triggerGuiButtonEvent(pickedBtn)
+			end
+			if st.confirmBtn then
+				triggerGuiButtonEvent(st.confirmBtn)
+			end
+		end
+		return pickedName
 	end
 
-	local function requestRematchOrHub()
+	local function requestRematchOrHub(st)
 		resolveRemotes()
 		if AIM.AutoRematch then
-			if not safeFireRemote(GameNet.Duels.Rematch) then
-				safeFireRemote(GameNet.Matchmaking.PlayAgain)
+			safeFireRemote(GameNet.Duels.Rematch)
+			safeFireRemote(GameNet.Matchmaking.PlayAgain)
+			if st and st.rematchBtn then
+				triggerGuiButtonEvent(st.rematchBtn)
 			end
-			local btn = findProjectGuiButton({ "rematch", "playagain", "play again" }, true)
-			if btn then triggerGuiButtonEvent(btn) end
 		else
-			if not safeFireRemote(GameNet.Matchmaking.BackToHub) then
-				safeFireRemote(GameNet.Duels.LeaveDuel)
+			safeFireRemote(GameNet.Matchmaking.BackToHub)
+			safeFireRemote(GameNet.Duels.LeaveDuel)
+			if st and st.hubBtn then
+				triggerGuiButtonEvent(st.hubBtn)
 			end
-			local btn = findProjectGuiButton({ "backtohub", "hub", "lobby" }, true)
-			if btn then triggerGuiButtonEvent(btn) end
 		end
 	end
 
@@ -4165,7 +4400,7 @@ local function setupAutoFarm()
 		})
 		local tbCustom = addTextBox(fRight, "Своё название", "Например: Sniper", function() return AIM.CustomWeaponName end, function(txt)
 			AIM.CustomWeaponName = txt
-			applyConfig()
+			if CTX.applyConfig then CTX.applyConfig() end
 		end)
 		table.insert(CTX.refreshers, tbCustom.Sync)
 
@@ -4174,11 +4409,13 @@ local function setupAutoFarm()
 		farmStatusLbl = addInfoText(fActions, "Статус: Выключен", PALETTE.Gold)
 
 		addButton(fActions, "Войти в очередь 1v1 (JoinQueue)", function()
-			requestJoin1v1()
+			uiScan.at = 0
+			requestJoin1v1(CTX.scanProjectState())
 			notify("Matchmaking", "Отправлен JoinQueue (1v1)", 2)
 		end)
 		addButton(fActions, "Применить снаряжение сейчас (PickWeapons)", function()
-			requestPickLoadout()
+			uiScan.at = 0
+			requestPickLoadout(CTX.scanProjectState())
 			notify("Duels", "Отправлен PickWeaponsAheadOfTime", 2)
 		end)
 		addButton(fActions, "Вернуться в хаб (BackToHub)", function()
@@ -4191,10 +4428,10 @@ local function setupAutoFarm()
 		aimSlider(fActions, "Скорость стрейфа", "FarmStrafeSpeed", 1, 10, 1, "")
 	end
 
-	local nav = { waypoints = {}, idx = 1, lastCalc = 0, computing = false }
-	local function updatePathTo(startPos, goalPos)
+	local nav = { waypoints = {}, idx = 1, lastCalc = 0, computing = false, stuckCheckAt = 0, lastPos = nil }
+	local function updatePathTo(startPos, goalPos, force)
 		local now = os.clock()
-		if nav.computing or now - nav.lastCalc < 0.65 then return end
+		if nav.computing or (not force and now - nav.lastCalc < 0.55) then return end
 		nav.computing = true
 		nav.lastCalc = now
 		task.spawn(function()
@@ -4220,7 +4457,8 @@ local function setupAutoFarm()
 	end
 
 	local lastActionAt = 0
-	trackConn(RunService.Heartbeat:Connect(function()
+	-- Движение и логика фаз автофарма: приоритет Input + 5 (сразу после ControlModule, чтобы вектор Move не обнулялся)
+	RunService:BindToRenderStep("KlyrixAutoFarmMove", Enum.RenderPriority.Input.Value + 5, function()
 		if state.unloaded or not AIM.AutoFarm then
 			CTX.farmTarget = nil
 			if farmStatusLbl then farmStatusLbl.Text = "Статус: Выключен" end
@@ -4234,10 +4472,10 @@ local function setupAutoFarm()
 		if phase == "RANGE" then
 			CTX.farmTarget = nil
 			if CTX.stopFiring then CTX.stopFiring() end
-			if AIM.AutoQueue1v1 and now - lastActionAt >= 2.0 then
+			if AIM.AutoQueue1v1 and now - lastActionAt >= 1.8 then
 				lastActionAt = now
 				safeFireRemote(GameNet.Matchmaking.BackToHub)
-				requestJoin1v1()
+				requestJoin1v1(st)
 			end
 			if farmStatusLbl then farmStatusLbl.Text = "Статус: Тир → переход в 1v1" end
 			return
@@ -4246,10 +4484,10 @@ local function setupAutoFarm()
 		if phase == "LOBBY" then
 			CTX.farmTarget = nil
 			if CTX.stopFiring then CTX.stopFiring() end
-			if AIM.AutoQueue1v1 and now - lastActionAt >= 2.2 then
+			if AIM.AutoQueue1v1 and now - lastActionAt >= 1.6 then
 				lastActionAt = now
-				if farmStatusLbl then farmStatusLbl.Text = "Статус: JoinQueue (1v1)..." end
-				requestJoin1v1()
+				if farmStatusLbl then farmStatusLbl.Text = "Статус: Вход в 1v1..." end
+				requestJoin1v1(st)
 			elseif farmStatusLbl then
 				farmStatusLbl.Text = "Статус: В лобби"
 			end
@@ -4264,20 +4502,20 @@ local function setupAutoFarm()
 
 		if phase == "MAPVOTE" then
 			CTX.farmTarget = nil
-			if AIM.AutoMapVote and now - lastActionAt >= 1.5 then
+			if AIM.AutoMapVote and now - lastActionAt >= 1.2 then
 				lastActionAt = now
-				if farmStatusLbl then farmStatusLbl.Text = "Статус: Голосую за " .. tostring(AIM.PreferredMap) end
-				requestVoteMap()
+				local picked = requestVoteMap(st)
+				if farmStatusLbl then farmStatusLbl.Text = "Статус: Карта → " .. tostring(picked) end
 			end
 			return
 		end
 
 		if phase == "LOADOUT" then
 			CTX.farmTarget = nil
-			if AIM.AutoBestWeapon and now - lastActionAt >= 1.2 then
+			if AIM.AutoBestWeapon and now - lastActionAt >= 0.85 then
 				lastActionAt = now
-				if farmStatusLbl then farmStatusLbl.Text = "Статус: Выбираю снаряжение..." end
-				requestPickLoadout()
+				local picked = requestPickLoadout(st)
+				if farmStatusLbl then farmStatusLbl.Text = "Статус: Оружие → " .. tostring(picked) end
 			end
 			return
 		end
@@ -4285,27 +4523,27 @@ local function setupAutoFarm()
 		if phase == "ROUND_END" or phase == "DEAD" or phase == "PREP" then
 			CTX.farmTarget = nil
 			if CTX.stopFiring then CTX.stopFiring() end
-			if phase == "DEAD" and now - lastActionAt >= 1.5 then
+			if phase == "DEAD" and now - lastActionAt >= 1.2 then
 				lastActionAt = now
 				safeFireRemote(GameNet.Duels.RespawnNow)
-			elseif phase == "ROUND_END" and now - lastActionAt >= 1.8 then
+			elseif phase == "ROUND_END" and now - lastActionAt >= 1.4 then
 				lastActionAt = now
-				requestRematchOrHub()
+				requestRematchOrHub(st)
 			end
 			if farmStatusLbl then
-				farmStatusLbl.Text = (phase == "PREP") and "Статус: Подготовка к раунду..." or "Статус: Ожидание раунда..."
+				farmStatusLbl.Text = (phase == "PREP") and "Статус: Старт раунда..." or "Статус: Ожидание раунда..."
 			end
 			return
 		end
 
-		-- ФАЗА БОЙ
+		-- ФАЗА БОЙ: поиск цели до 1500 стадов, обход препятствий, стрейф и прыжки
 		local char = player.Character
 		local hum = char and CTX.aliveHumanoid(char)
 		local hrp = char and char:FindFirstChild("HumanoidRootPart")
 		if not (hum and hrp) then CTX.farmTarget = nil; return end
 
 		local targets = CTX.getTargets()
-		local bestT, bestDist = nil, 300
+		local bestT, bestDist = nil, 1500
 		for _, t in ipairs(targets) do
 			if CTX.isTargetValidCombat(t) then
 				local er = t.char:FindFirstChild("HumanoidRootPart")
@@ -4327,8 +4565,7 @@ local function setupAutoFarm()
 		if not enemyRoot then return end
 
 		local cam = workspace.CurrentCamera
-		local enemyAim = CTX.getAimPart(bestT.char) or enemyRoot
-		local canSee = cam and CTX.isLineClear(cam, enemyAim, bestT.char)
+		local canSee = cam and CTX.findBestVisibleBodyPart(cam, bestT.char) ~= nil
 
 		if farmStatusLbl then
 			farmStatusLbl.Text = string.format("Статус: Бой (%s) • %d м", canSee and "Вижу" or "Обход", math.floor(bestDist + 0.5))
@@ -4341,8 +4578,21 @@ local function setupAutoFarm()
 		local dirToEnemy = flatDist > 0.05 and flat.Unit or hrp.CFrame.LookVector
 		local right = Vector3.new(-dirToEnemy.Z, 0, dirToEnemy.X)
 
+		if now - nav.stuckCheckAt >= 0.45 then
+			if nav.lastPos and (hrp.Position - nav.lastPos).Magnitude < 1.2 then
+				if hum.FloorMaterial ~= Enum.Material.Air then
+					hum.Jump = true
+				end
+				if not canSee then
+					updatePathTo(hrp.Position, enemyRoot.Position, true)
+				end
+			end
+			nav.lastPos = hrp.Position
+			nav.stuckCheckAt = now
+		end
+
 		if not canSee then
-			updatePathTo(hrp.Position, enemyRoot.Position)
+			updatePathTo(hrp.Position, enemyRoot.Position, false)
 			local moveVec = dirToEnemy
 			local wp = nav.waypoints[nav.idx]
 			if wp then
@@ -4360,10 +4610,8 @@ local function setupAutoFarm()
 				end
 			end
 			hum:Move(moveVec, false)
-			if hum.FloorMaterial ~= Enum.Material.Air and hrp.AssemblyLinearVelocity.Magnitude < 2.2 then
-				hum.Jump = true
-			end
 		else
+			nav.waypoints = {}
 			local strafeFreq = (AIM.FarmStrafeSpeed or 4) * (AIM.AutoFarmMode == "Rage" and 0.9 or 0.5)
 			local strafeSign = math.sin(now * strafeFreq) >= 0 and 1 or -1
 			local moveVec
@@ -4379,7 +4627,12 @@ local function setupAutoFarm()
 				hum.Jump = true
 			end
 		end
-	end))
+	end)
+
+	table.insert(state.onClose, function()
+		pcall(function() RunService:UnbindFromRenderStep("KlyrixAutoFarmMove") end)
+		CTX.farmTarget = nil
+	end)
 end
 
 local function safeRun(name, fn)
