@@ -5,6 +5,7 @@ local UserInputService = game:GetService("UserInputService")
 local Lighting = game:GetService("Lighting")
 local MarketplaceService = game:GetService("MarketplaceService")
 local VirtualInputManager = game:GetService("VirtualInputManager")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Debris = game:GetService("Debris")
 
 -- [[ ПРОВЕРКА ИГРЫ: ТОЛЬКО ДЛЯ RIVALS ]]
@@ -22,11 +23,11 @@ local function isRivalsGame()
 end
 
 if not isRivalsGame() then
-	warn("[SNOW HUB] Скрипт предназначен только для игры RIVALS!")
+	warn("[SNOW HUB] Скрипт предназначен только для игры RIVALS.")
 	pcall(function()
 		game:GetService("StarterGui"):SetCore("SendNotification", {
 			Title = "SNOW HUB",
-			Text = "Этот скрипт работает только в RIVALS!",
+			Text = "Этот скрипт работает только в RIVALS.",
 			Duration = 6,
 		})
 	end)
@@ -119,6 +120,7 @@ local state = {
 	saveAll = nil,
 	resetAll = nil,
 	setStealth = nil,
+	updateUI = nil,
 }
 
 local function trackConn(conn)
@@ -439,7 +441,6 @@ do
 	local segSteps = 7
 
 	local function bezierY(t)
-		-- P0=7, P1=33, P2=7
 		return ((1 - t) ^ 2) * 7 + 2 * (1 - t) * t * 33 + (t ^ 2) * 7
 	end
 
@@ -548,7 +549,7 @@ local verPill = create("Frame", {
 })
 round(verPill)
 padding(verPill, 0, 10, 0, 10)
-local verLbl = label({
+label({
 	Size = UDim2.fromScale(0, 1),
 	AutomaticSize = Enum.AutomaticSize.X,
 	Text = CONFIG.Subtitle .. " " .. CONFIG.Version,
@@ -617,7 +618,6 @@ local body = create("Frame", {
 })
 padding(body, 0, 24, 18, 24)
 
--- Левый сайдбар с вкладками (как в макете)
 local sidebar = create("Frame", {
 	Name = "Sidebar",
 	Size = UDim2.new(0, SIDEBAR_W, 1, 0),
@@ -630,7 +630,6 @@ create("UIListLayout", {
 	Parent = sidebar,
 })
 
--- Правая область: контент + нижний футер с цветами акцента и кнопками Сбросить/Сохранить
 local rightArea = create("Frame", {
 	Name = "RightArea",
 	Position = UDim2.fromOffset(SIDEBAR_W + 18, 0),
@@ -657,7 +656,6 @@ local footer = create("Frame", {
 	Parent = rightArea,
 })
 
--- Цвета акцента слева в футере
 local accentRow = create("Frame", {
 	Size = UDim2.new(0, 320, 1, 0),
 	BackgroundTransparency = 1,
@@ -712,7 +710,6 @@ onAccent(function(instant)
 	end
 end)
 
--- Кнопки "Сбросить" и "Сохранить" справа в футере
 local saveBtn = create("TextButton", {
 	AnchorPoint = Vector2.new(1, 0.5),
 	Position = UDim2.new(1, 0, 0.5, 0),
@@ -862,7 +859,6 @@ local function createTab(title, iconGlyph)
 	return page, tab
 end
 
--- Двухколоночная строка карточек (как верхний блок макета)
 local function createTwoCards(page, leftTitle, rightTitle)
 	local row = create("Frame", {
 		Size = UDim2.new(1, 0, 0, 0),
@@ -900,7 +896,6 @@ local function createTwoCards(page, leftTitle, rightTitle)
 		buildCol(rightTitle, UDim2.fromScale(1, 0), Vector2.new(1, 0))
 end
 
--- Полноширинная карточка (как блок "Настройка окна" со слайдерами)
 local function createFullCard(page, title)
 	local box = create("Frame", {
 		Size = UDim2.new(1, 0, 0, 0),
@@ -1257,7 +1252,6 @@ end
 fitToScreen()
 trackConn(camera:GetPropertyChangedSignal("ViewportSize"):Connect(fitToScreen))
 
--- Плавающая круглая кнопка ❄ слева
 local openDock = create("Frame", {
 	Name = "OpenButton",
 	AnchorPoint = Vector2.new(0, 0.5),
@@ -1320,10 +1314,10 @@ do
 		local today = os.time({ year = now.year, month = now.month, day = now.day, hour = 0 })
 		local target = os.time({ year = now.year + 1, month = 1, day = 1, hour = 0 })
 		local d = math.max(0, math.floor((target - today) / 86400 + 0.5))
-		return d == 0 and "Сегодня Новый год!" or ("До Нового года: " .. d .. " дн.")
+		return d == 0 and "Сегодня Новый год." or ("До Нового года: " .. d .. " дн.")
 	end
 
-	local cLeft, cRight = createTwoCards(homePage, "С Новым годом, " .. player.DisplayName .. "!", "Управление")
+	local cLeft, cRight = createTwoCards(homePage, "С Новым годом, " .. player.DisplayName, "Управление")
 	addInfoText(cLeft, "Новогоднее издание Snow Hub " .. CONFIG.Version .. " для Rivals.", PALETTE.Text)
 	addInfoText(cLeft, newYearDays(), PALETTE.Gold)
 	homeSessionLbl = addInfoText(cLeft, "В игре: 00:00", PALETTE.SubText)
@@ -1333,7 +1327,7 @@ do
 	addInfoText(cRight, "• F — вкл/выкл аим | V — автострел", PALETTE.SubText)
 end
 
--- [[ 2–4. ЯДРО AIM, ESP, ДВИЖЕНИЯ И QUICK BAR ]]
+-- [[ 2–4. ЯДРО AIM, ESP, ДВИЖЕНИЯ, EDITIONFAKER И QUICK BAR ]]
 local function setupCombatAndESP()
 	local function detectMobile()
 		if playerGui:FindFirstChild("TouchGui") ~= nil then return true end
@@ -1341,7 +1335,6 @@ local function setupCombatAndESP()
 		return UserInputService.TouchEnabled or UserInputService.AccelerometerEnabled or UserInputService.GyroscopeEnabled
 	end
 
-	-- На ПК аим сквозь стены изначально ВКЛ, на телефоне — ВЫКЛ
 	local initialMobile = detectMobile()
 
 	local AIM = {
@@ -1392,8 +1385,74 @@ local function setupCombatAndESP()
 		ToggleKey = Enum.KeyCode.F,
 		AimHoldButton = Enum.UserInputType.MouseButton2,
 		SnapKey = Enum.KeyCode.X,
+		EditionFaker = false,
+		FakeDevice = "Gamepad",
 	}
 	local AIM_DEFAULTS = table.clone(AIM)
+
+	-- [[ МОДУЛЬ EDITIONFAKER ]]
+	local setControlsRemote = nil
+	local fakerHooked = false
+	local lastSentDevice = nil
+
+	local function getSetControlsRemote()
+		if setControlsRemote and setControlsRemote.Parent then
+			return setControlsRemote
+		end
+		for _, inst in ipairs(ReplicatedStorage:GetDescendants()) do
+			if inst.ClassName == "RemoteEvent" and inst.Name == "SetControls" then
+				setControlsRemote = inst
+				return inst
+			end
+		end
+		return nil
+	end
+
+	local function getRealDevice()
+		if UserInputService.VREnabled then return "VR" end
+		if detectMobile() then return "Touch" end
+		if UserInputService.GamepadEnabled and not UserInputService.KeyboardEnabled then return "Gamepad" end
+		return "MouseKeyboard"
+	end
+
+	local function pushDeviceToServer(deviceName, force)
+		if not force and lastSentDevice == deviceName then return end
+		local remote = getSetControlsRemote()
+		if not remote then return end
+		lastSentDevice = deviceName
+		pcall(function()
+			remote:FireServer(deviceName)
+		end)
+	end
+
+	local function initFakerHook()
+		if fakerHooked then return end
+		if not (hookmetamethod and getnamecallmethod and checkcaller) then return end
+		fakerHooked = true
+		pcall(function()
+			local wrap = newcclosure or function(f) return f end
+			local oldNamecall
+			oldNamecall = hookmetamethod(game, "__namecall", wrap(function(self, ...)
+				if not checkcaller() and AIM.EditionFaker then
+					local method = getnamecallmethod()
+					if method == "FireServer" and typeof(self) == "Instance" and self.ClassName == "RemoteEvent" and self.Name == "SetControls" then
+						return oldNamecall(self, AIM.FakeDevice)
+					end
+				end
+				return oldNamecall(self, ...)
+			end))
+		end)
+	end
+
+	local function applyEditionFaker(force)
+		if AIM.EditionFaker then
+			initFakerHook()
+			pushDeviceToServer(AIM.FakeDevice, force)
+		elseif lastSentDevice ~= nil then
+			pushDeviceToServer(getRealDevice(), true)
+			lastSentDevice = nil
+		end
+	end
 
 	local enabled = true
 	local holding = false
@@ -1453,7 +1512,7 @@ local function setupCombatAndESP()
 	local tiStroke = stroke(targetInfo, currentAccent.Color, 1.5, 0.2)
 	onAccent(function() tiStroke.Color = currentAccent.Color end)
 
-	-- [[ ПЛАВАЮЩАЯ ПАНЕЛЬ QUICK BAR В НОВОМ СТИЛЕ ]]
+	-- [[ ПЛАВАЮЩАЯ ПАНЕЛЬ QUICK BAR (ИСПРАВЛЕНА) ]]
 	local QB_FULL_H = 166
 	local quickBar = create("Frame", {
 		Name = "QuickBar",
@@ -1504,12 +1563,16 @@ local function setupCombatAndESP()
 	})
 	create("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder, Parent = qbBody })
 
-	qbCollapseBtn.MouseButton1Click:Connect(function()
-		playClick()
-		qbCollapsed = not qbCollapsed
+	local function setQBCollapsed(collapsed)
+		qbCollapsed = collapsed
 		qbCollapseBtn.Text = qbCollapsed and "+" or "−"
 		qbBody.Visible = not qbCollapsed
 		tween(quickBar, 0.22, { Size = qbCollapsed and UDim2.fromOffset(200, 30) or UDim2.fromOffset(200, QB_FULL_H) })
+	end
+
+	qbCollapseBtn.MouseButton1Click:Connect(function()
+		playClick()
+		setQBCollapsed(not qbCollapsed)
 	end)
 
 	do
@@ -1562,13 +1625,14 @@ local function setupCombatAndESP()
 		hud.Enabled = showHud
 		openDock.Visible = showHud
 		circle.Visible = showHud and AIM.ShowFOV and enabled
-		quickBar.Visible = showHud and AIM.ShowQuickBar and not CONFIG.CompactMode
+		quickBar.Visible = showHud and AIM.ShowQuickBar
 		if not showHud then targetInfo.Visible = false end
 		statusLabel.Text = enabled and "● Активен" or "● Пауза"
 		statusLabel.TextColor3 = enabled and PALETTE.Green or PALETTE.SubText
 		refreshAll()
 		saveConfig(true)
 	end
+	state.updateUI = updateUI
 
 	function state.setStealth(hide)
 		state.allHidden = hide == true
@@ -1586,6 +1650,7 @@ local function setupCombatAndESP()
 
 	local function applyConfig()
 		circle.Size = UDim2.fromOffset(AIM.FOV * 2, AIM.FOV * 2)
+		applyEditionFaker(false)
 		updateUI()
 	end
 
@@ -1653,7 +1718,6 @@ local function setupCombatAndESP()
 		applyConfig()
 	end)
 
-	-- Удобные обёртки для виджетов AIM/ESP
 	local function getVal(key)
 		if key == "enabled" then return enabled end
 		return AIM[key]
@@ -1670,6 +1734,11 @@ local function setupCombatAndESP()
 			elseif key == "WallCheck" then
 				AIM.WallCheck = on
 				AIM.AimThroughWalls = not on
+			elseif key == "ShowQuickBar" then
+				AIM.ShowQuickBar = on
+				if on then
+					setQBCollapsed(false)
+				end
 			else
 				AIM[key] = on
 			end
@@ -1779,6 +1848,15 @@ local function setupCombatAndESP()
 			{ "PC", "ПК" },
 			{ "Mobile", "Телефон" },
 		})
+
+		local fakerCard = createFullCard(movePage, "EditionFaker (Спуфер устройства)")
+		aimToggle(fakerCard, "Включить EditionFaker", "EditionFaker")
+		aimChoice(fakerCard, "Устройство для сервера", "FakeDevice", {
+			{ "Gamepad", "Геймпад" },
+			{ "Touch", "Телефон" },
+			{ "MouseKeyboard", "ПК" },
+			{ "VR", "VR" },
+		})
 	end
 
 	-- [[ СОХРАНЕНИЕ И СБРОС КОНФИГА ]]
@@ -1877,7 +1955,7 @@ local function setupCombatAndESP()
 			end
 		end)
 		if not silent then
-			notify("Сохранено", "Настройки Snow Hub записаны!", 2.5)
+			notify("Сохранено", "Настройки Snow Hub записаны.", 2.5)
 		end
 	end
 	state.saveAll = saveConfig
@@ -1894,6 +1972,7 @@ local function setupCombatAndESP()
 		snowLayer.Visible = CONFIG.Snowfall
 		garlandFrame.Visible = CONFIG.Garland
 		setAccent(CONFIG.Accent)
+		setQBCollapsed(false)
 		fitToScreen()
 		updateBlur()
 		applyConfig()
@@ -2604,6 +2683,8 @@ local function setupCombatAndESP()
 	end))
 
 	table.insert(state.onClose, function()
+		AIM.EditionFaker = false
+		pushDeviceToServer(getRealDevice(), true)
 		pcall(function() RunService:UnbindFromRenderStep("AimMain") end)
 		pcall(function() RunService:UnbindFromRenderStep("AimCameraOverride") end)
 		pcall(function() RunService:UnbindFromRenderStep("AimAutoShoot") end)
@@ -2615,7 +2696,7 @@ local function setupCombatAndESP()
 end
 pcall(setupCombatAndESP)
 
--- [[ 5. ВКЛАДКА НАСТРОЙКИ (КАК В ТВОЁМ HTML-МАКЕТЕ) ]]
+-- [[ 5. ВКЛАДКА НАСТРОЙКИ ]]
 do
 	local sLeft, sRight = createTwoCards(setPage, "Оформление", "Интерфейс")
 
@@ -2634,7 +2715,7 @@ do
 
 	local tCompact = addToggle(sRight, "Компактный режим", CONFIG.CompactMode, function(on)
 		CONFIG.CompactMode = on
-		if state.saveAll then state.saveAll(true) end
+		if state.updateUI then state.updateUI() end
 	end)
 	local tSounds = addToggle(sRight, "Звуки кнопок", CONFIG.ButtonSounds, function(on)
 		CONFIG.ButtonSounds = on
