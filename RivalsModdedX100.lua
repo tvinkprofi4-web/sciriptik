@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
 local Lighting = game:GetService("Lighting")
 local MarketplaceService = game:GetService("MarketplaceService")
 local VirtualInputManager = game:GetService("VirtualInputManager")
@@ -15,7 +16,6 @@ local Debris = game:GetService("Debris")
 
 local okVU, VirtualUser = pcall(function() return game:GetService("VirtualUser") end)
 local env = (getgenv and getgenv()) or _G
-local unpackFn = table.unpack or unpack
 
 local CACHE_FILE = "KlyrixSnow_v12_Cache.lua"
 local FLAG_FILE = "KlyrixSnow_v12_AutoFlag.txt"
@@ -131,7 +131,7 @@ local ACCENTS = {
 local CONFIG = {
 	Title = "KLYRIX SNOW",
 	Subtitle = "New Year",
-	Version = "v12.1",
+	Version = "v12.2",
 	ToggleKey = Enum.KeyCode.G,
 	HideAllKey = Enum.KeyCode.P,
 	Accent = "Ice",
@@ -192,6 +192,7 @@ local CTX = {
 	onEnemyHit = nil,
 	onEnemyKill = nil,
 	onConfigChanged = nil,
+	quickBarRef = nil,
 	gamePhase = "LOBBY",
 	inMatch = false,
 	hitFlashUntil = setmetatable({}, { __mode = "k" }),
@@ -294,49 +295,8 @@ local function detectMobile()
 end
 local initialMobile = detectMobile()
 
--- Безопасный кликер без vararg внутри вложенной функции
-local function fireEventSafe(sig, ...)
-	if not sig then return false end
-	local args = { ... }
-	local argc = #args
-	local fired = false
-	if getconnections then
-		local ok, conns = pcall(getconnections, sig)
-		if ok and type(conns) == "table" then
-			for _, c in ipairs(conns) do
-				local s = pcall(function()
-					if c.Fire then
-						if argc > 0 then c:Fire(unpackFn(args, 1, argc)) else c:Fire() end
-					elseif c.Function then
-						if argc > 0 then c.Function(unpackFn(args, 1, argc)) else c.Function() end
-					end
-				end)
-				if s then fired = true end
-			end
-		end
-	end
-	if not fired and firesignal then
-		local ok = pcall(function()
-			if argc > 0 then firesignal(sig, unpackFn(args, 1, argc)) else firesignal(sig) end
-		end)
-		if ok then fired = true end
-	end
-	return fired
-end
-
-local function clickGuiButton(btn)
-	if not (btn and btn:IsA("GuiButton")) then return false end
-	local ok1 = fireEventSafe(btn.Activated)
-	local ok2 = fireEventSafe(btn.MouseButton1Click)
-	if not ok1 and not ok2 then
-		fireEventSafe(btn.MouseButton1Down)
-		task.wait(0.03)
-		fireEventSafe(btn.MouseButton1Up)
-	end
-	return true
-end
-
 local function isGuiReallyVisible(inst)
+	if not inst then return false end
 	local cur = inst
 	while cur and cur ~= playerGui do
 		if cur:IsA("LayerCollector") then
@@ -346,7 +306,86 @@ local function isGuiReallyVisible(inst)
 		end
 		cur = cur.Parent
 	end
-	return cur == playerGui
+	if cur ~= playerGui then return false end
+	if inst:IsA("GuiObject") then
+		local sz = inst.AbsoluteSize
+		if sz.X < 8 or sz.Y < 8 then return false end
+	end
+	return true
+end
+
+local function getScreenCenter(guiObj)
+	if not (guiObj and guiObj:IsA("GuiObject")) then return nil, nil end
+	local pos = guiObj.AbsolutePosition
+	local sz = guiObj.AbsoluteSize
+	if sz.X < 8 or sz.Y < 8 then return nil, nil end
+	local cx = pos.X + sz.X * 0.5
+	local cy = pos.Y + sz.Y * 0.5
+	local sg = guiObj:FindFirstAncestorWhichIsA("ScreenGui")
+	if sg and not sg.IgnoreGuiInset then
+		local ok, tl = pcall(function() return GuiService:GetGuiInset() end)
+		if ok and tl then
+			cx += tl.X
+			cy += tl.Y
+		end
+	end
+	local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize
+	if vp and (cx < 4 or cx > vp.X - 4 or cy < 4 or cy > vp.Y - 4) then
+		return nil, nil
+	end
+	return math.floor(cx + 0.5), math.floor(cy + 0.5)
+end
+
+-- [[ БЕЗОПАСНЫЙ НАТИВНЫЙ ТАП / КЛИК (НЕ ЛОМАЕТ КНОПКИ RIVALS) ]]
+local tapTouchId = 120
+local tapBusy = false
+local function tapGuiObject(guiObj)
+	if tapBusy or not guiObj or not isGuiReallyVisible(guiObj) then return false end
+	local cx, cy = getScreenCenter(guiObj)
+	if not cx then return false end
+
+	tapBusy = true
+	task.spawn(function()
+		local qb = CTX.quickBarRef
+		local hidQB = false
+		if qb and qb.Visible then
+			local qPos, qSz = qb.AbsolutePosition, qb.AbsoluteSize
+			if cx >= qPos.X - 4 and cx <= qPos.X + qSz.X + 4 and cy >= qPos.Y - 4 and cy <= qPos.Y + qSz.Y + 4 then
+				qb.Visible = false
+				hidQB = true
+				task.wait(0.02)
+			end
+		end
+
+		local mob = CTX.isMobileDevice and CTX.isMobileDevice() or initialMobile
+		if mob then
+			tapTouchId += 1
+			if tapTouchId > 220 then tapTouchId = 120 end
+			local tid = tapTouchId
+			pcall(function()
+				VirtualInputManager:SendTouchEvent(tid, 0, cx, cy)
+			end)
+			task.wait(0.06)
+			pcall(function()
+				VirtualInputManager:SendTouchEvent(tid, 2, cx, cy)
+			end)
+		else
+			pcall(function()
+				VirtualInputManager:SendMouseMoveEvent(cx, cy, game)
+				task.wait(0.02)
+				VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, true, game, 1)
+				task.wait(0.05)
+				VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, false, game, 1)
+			end)
+		end
+
+		if hidQB and qb and qb.Parent and CTX.AIM and CTX.AIM.ShowQuickBar and not state.allHidden then
+			task.wait(0.03)
+			qb.Visible = true
+		end
+		tapBusy = false
+	end)
+	return true
 end
 
 local GUI_NAME = "KlyrixSnow_v12"
@@ -590,7 +629,7 @@ do
 	end
 end
 
--- [[ НОВОГОДНИЙ ДЕКОР: СУГРОБЫ, ХВОЯ, СОСУЛЬКИ, ГИРЛЯНДА, ШАРЫ ]]
+-- [[ НОВОГОДНИЙ ДЕКОР ]]
 local garlandFrame = create("Frame", {
 	Name = "Garland",
 	Position = UDim2.fromOffset(0, 0),
@@ -1620,7 +1659,7 @@ do
 	end
 
 	local cLeft, cRight = createTwoCards(homePage, "Klyrix × Snow Hub " .. CONFIG.Version, "Управление")
-	addInfoText(cLeft, "Точный детектор фаз Rivals, строгая проверка стен и автофарм через Play → 1v1.", PALETTE.Text)
+	addInfoText(cLeft, "Безопасные нативные тапы по Play → 1v1 без поломки кнопок, строгий WallCheck и защита от 2-го инжекта.", PALETTE.Text)
 	addInfoText(cLeft, newYearDays(), PALETTE.Gold)
 	homeSessionLbl = addInfoText(cLeft, "В игре: 00:00", PALETTE.SubText)
 
@@ -1727,15 +1766,17 @@ cosmeticsFolder.Name = "KlyrixSnowCosmetics"
 cosmeticsFolder.Parent = workspace
 CTX.cosmeticsFolder = cosmeticsFolder
 
--- [[ СКАНЕР СОСТОЯНИЯ RIVALS ]]
+-- [[ ТОЧНЫЙ СКАНЕР СОСТОЯНИЯ RIVALS (ЛОББИ / ТИР / ПОИСК / КАРТА / ОРУЖИЕ / БОЙ) ]]
 local uiScan = {
 	at = 0,
 	phase = "LOBBY",
-	playBtn = nil,
-	mode1v1Btn = nil,
-	mapBtns = {},
-	weaponBtns = {},
-	endBtns = {},
+	playTarget = nil,
+	mode1v1Target = nil,
+	modeMenuOpen = false,
+	queueConfirmTarget = nil,
+	mapTargets = {},
+	weaponTargets = {},
+	endTargets = {},
 	shootBtn = nil,
 }
 
@@ -1756,14 +1797,30 @@ local WEAPON_PICK_PRIORITY = {
 	["RANDOM"] = 10,
 }
 
-local function findParentButton(inst)
-	local cur = inst
-	for _ = 1, 7 do
-		if not cur or cur == playerGui then return nil end
-		if cur:IsA("GuiButton") then return cur end
+local function cleanLabelText(raw)
+	if type(raw) ~= "string" or raw == "" then return "" end
+	local noTags = string.gsub(raw, "<[^>]+>", "")
+	local oneLine = string.gsub(noTags, "[%c]+", " ")
+	local trimmed = string.gsub(oneLine, "^%s*(.-)%s*$", "%1")
+	return string.upper(trimmed)
+end
+
+local function bestTapHost(desc)
+	local cur = desc
+	for _ = 1, 5 do
+		if not cur or cur == playerGui then break end
+		if cur:IsA("GuiButton") and cur.AbsoluteSize.X >= 18 and cur.AbsoluteSize.Y >= 18 then
+			return cur
+		end
 		cur = cur.Parent
 	end
-	return nil
+	if desc.Parent and desc.Parent:IsA("GuiObject") then
+		local sib = desc.Parent:FindFirstChildWhichIsA("GuiButton")
+		if sib and sib.AbsoluteSize.X >= 18 and sib.AbsoluteSize.Y >= 18 then
+			return sib
+		end
+	end
+	return desc
 end
 
 local function scanRivalsState()
@@ -1771,28 +1828,45 @@ local function scanRivalsState()
 	if now - uiScan.at < 0.25 then return uiScan end
 	uiScan.at = now
 
-	local hasPlay, hasToDuels, hasShopOrPass = false, false, false
+	local hasPlay, hasToDuels, hasShopOrPass, hasTryOut = false, false, false, false
 	local hasQueue, hasMapHeader, hasSwitchWeapons, hasRoundEnd = false, false, false, false
-	local playBtn, mode1v1Btn, shootBtn = nil, nil, nil
-	local mapBtns, weaponBtns, endBtns = {}, {}, {}
+	local has2v2 = false
+	local playTarget, mode1v1Target, queueConfirmTarget, shootBtn = nil, nil, nil, nil
+	local mapTargets, weaponTargets, endTargets = {}, {}, {}
 
 	for _, desc in ipairs(playerGui:GetDescendants()) do
+		if desc:IsDescendantOf(gui) or desc:IsDescendantOf(hud) then
+			continue
+		end
+
 		if desc:IsA("TextLabel") or desc:IsA("TextButton") then
 			local txt = desc.Text
 			if txt and txt ~= "" and isGuiReallyVisible(desc) then
-				local ut = string.upper((string.gsub(txt, "^%s*(.-)%s*$", "%1")))
-				local btn = desc:IsA("GuiButton") and desc or findParentButton(desc)
+				local ut = cleanLabelText(txt)
+				if ut == "" then continue end
 
-				if ut == "PLAY" and btn then
-					hasPlay = true
-					playBtn = btn
+				if ut == "PLAY" then
+					local host = bestTapHost(desc)
+					if host.AbsoluteSize.X >= 45 and host.AbsoluteSize.Y >= 20 then
+						hasPlay = true
+						playTarget = host
+					end
 				elseif ut == "TO DUELS" then
 					hasToDuels = true
+				elseif string.find(ut, "TRY OUT ANY WEAPON", 1, true) then
+					hasTryOut = true
 				elseif ut == "BACKPACK" or ut == "SHOP" or ut == "PASS" or ut == "TASKS" then
 					hasShopOrPass = true
-				elseif ut == "1V1" and btn then
-					mode1v1Btn = btn
-				elseif ut == "VS" or string.find(ut, "SEARCHING FOR PLAYERS", 1, true) or string.find(ut, "CHALLENGE YOUR FRIENDS", 1, true) then
+				elseif ut == "2V2" or ut == "3V3" or ut == "4V4" or ut == "5V5" then
+					has2v2 = true
+				elseif ut == "1V1" or ut == "1 V 1" or (string.find(ut, "1V1", 1, true) and #ut <= 14 and not string.find(ut, "WIN", 1, true) and not string.find(ut, "STREAK", 1, true)) then
+					local host = bestTapHost(desc)
+					if host.AbsoluteSize.X >= 36 and host.AbsoluteSize.Y >= 20 then
+						mode1v1Target = host
+					end
+				elseif ut == "JOIN QUEUE" or ut == "FIND MATCH" or ut == "START QUEUE" then
+					queueConfirmTarget = bestTapHost(desc)
+				elseif string.find(ut, "SEARCHING FOR", 1, true) or string.find(ut, "FINDING MATCH", 1, true) or string.find(ut, "MATCHMAKING", 1, true) or string.find(ut, "CANCEL QUEUE", 1, true) then
 					hasQueue = true
 				end
 
@@ -1804,17 +1878,21 @@ local function scanRivalsState()
 					hasRoundEnd = true
 				end
 
-				if btn and (ut == "REMATCH" or ut == "PLAY AGAIN" or ut == "RETURN TO LOBBY" or ut == "LOBBY" or ut == "CONTINUE" or ut == "READY" or ut == "CONFIRM") then
-					table.insert(endBtns, { Btn = btn, Text = ut })
+				if ut == "REMATCH" or ut == "PLAY AGAIN" or ut == "RETURN TO LOBBY" or ut == "LOBBY" or ut == "CONTINUE" or ut == "READY" or ut == "CONFIRM" then
+					table.insert(endTargets, { Obj = bestTapHost(desc), Text = ut })
 				end
 
-				if btn then
-					local cleanMap = string.gsub(ut, "%s*%[.*%]", "")
-					if MAP_NAMES[cleanMap] then
-						table.insert(mapBtns, { Btn = btn, Score = MAP_NAMES[cleanMap], Name = cleanMap })
+				local cleanMap = string.gsub(ut, "%s*%[.*%]", "")
+				if MAP_NAMES[cleanMap] then
+					local host = bestTapHost(desc)
+					if host.AbsoluteSize.X >= 40 then
+						table.insert(mapTargets, { Obj = host, Score = MAP_NAMES[cleanMap], Name = cleanMap })
 					end
-					if WEAPON_PICK_PRIORITY[ut] then
-						table.insert(weaponBtns, { Btn = btn, Score = WEAPON_PICK_PRIORITY[ut], Name = ut })
+				end
+				if WEAPON_PICK_PRIORITY[ut] then
+					local host = bestTapHost(desc)
+					if host.AbsoluteSize.X >= 36 then
+						table.insert(weaponTargets, { Obj = host, Score = WEAPON_PICK_PRIORITY[ut], Name = ut })
 					end
 				end
 			end
@@ -1828,11 +1906,13 @@ local function scanRivalsState()
 		end
 	end
 
-	uiScan.playBtn = playBtn
-	uiScan.mode1v1Btn = mode1v1Btn
-	uiScan.mapBtns = mapBtns
-	uiScan.weaponBtns = weaponBtns
-	uiScan.endBtns = endBtns
+	uiScan.playTarget = playTarget
+	uiScan.mode1v1Target = mode1v1Target
+	uiScan.modeMenuOpen = (mode1v1Target ~= nil) or has2v2
+	uiScan.queueConfirmTarget = queueConfirmTarget
+	uiScan.mapTargets = mapTargets
+	uiScan.weaponTargets = weaponTargets
+	uiScan.endTargets = endTargets
 	uiScan.shootBtn = shootBtn
 
 	local char = player.Character
@@ -1848,11 +1928,13 @@ local function scanRivalsState()
 	local phase = "COMBAT"
 	if hasQueue then
 		phase = "QUEUE"
-	elseif hasPlay or (hasToDuels and hasShopOrPass) or (mode1v1Btn ~= nil and not hasMapHeader) then
+	elseif hasTryOut or (hasToDuels and not hasPlay and not hasShopOrPass) then
+		phase = "RANGE"
+	elseif hasPlay or (hasToDuels and hasShopOrPass) or (uiScan.modeMenuOpen and not hasMapHeader) then
 		phase = "LOBBY"
 	elseif hasMapHeader then
 		phase = "LOADOUT"
-	elseif #mapBtns >= 3 then
+	elseif #mapTargets >= 3 then
 		phase = "MAPVOTE"
 	elseif hasRoundEnd then
 		phase = "ROUND_END"
@@ -1873,6 +1955,7 @@ CTX.scanRivalsState = scanRivalsState
 
 local PHASE_LABELS = {
 	LOBBY = { "ЛОББИ", PALETTE.Ice },
+	RANGE = { "ТИР", PALETTE.Ice },
 	QUEUE = { "ПОИСК 1v1", PALETTE.Gold },
 	MAPVOTE = { "КАРТА", PALETTE.Gold },
 	LOADOUT = { "ОРУЖИЕ", PALETTE.Gold },
@@ -1882,7 +1965,7 @@ local PHASE_LABELS = {
 	DEAD = { "СПЕКТР", PALETTE.SubText },
 }
 
--- [[ ЯДРО AIM, СТРОГАЯ ПРОВЕРКА СТЕН, ПОВОРОТ ТЕЛА, ESP, EDITIONFAKER ]]
+-- [[ ЯДРО AIM, WALLCHECK, ПОВОРОТ ТЕЛА, ESP, EDITIONFAKER ]]
 local function setupCombatAndESP()
 	local setControlsRemote = nil
 	local fakerHooked = false
@@ -2005,6 +2088,7 @@ local function setupCombatAndESP()
 		Active = true,
 		Parent = hud,
 	})
+	CTX.quickBarRef = quickBar
 	corner(quickBar, 14)
 	local qbStroke = stroke(quickBar, currentAccent.Color, 1.5, 0.15)
 	onAccent(function() qbStroke.Color = currentAccent.Color end)
@@ -3063,8 +3147,11 @@ local function setupCombatAndESP()
 		end
 	end)
 
-	-- [[ АВТОСТРЕЛ ]]
+	-- [[ БЕЗОПАСНЫЙ АВТОСТРЕЛ (НАТИВНЫЙ ТАП ПО КНОПКЕ ОГНЯ НА ТЕЛЕФОНЕ) ]]
 	local firing, lastShot = false, 0
+	local shootTouchActive = false
+	local shootTouchX, shootTouchY = 0, 0
+	local SHOOT_TOUCH_ID = 77
 
 	local function setTrigger(down)
 		local tool = player.Character and player.Character:FindFirstChildOfClass("Tool")
@@ -3073,14 +3160,19 @@ local function setupCombatAndESP()
 		end
 
 		if isMobileDevice() then
-			local btn = uiScan.shootBtn
-			if btn and btn.Parent then
-				if down then
-					fireEventSafe(btn.MouseButton1Down)
-					fireEventSafe(btn.Activated)
-				else
-					fireEventSafe(btn.MouseButton1Up)
+			if down then
+				local btn = uiScan.shootBtn
+				if btn and isGuiReallyVisible(btn) and not shootTouchActive then
+					local sx, sy = getScreenCenter(btn)
+					if sx then
+						shootTouchX, shootTouchY = sx, sy
+						shootTouchActive = true
+						pcall(function() VirtualInputManager:SendTouchEvent(SHOOT_TOUCH_ID, 0, sx, sy) end)
+					end
 				end
+			elseif shootTouchActive then
+				shootTouchActive = false
+				pcall(function() VirtualInputManager:SendTouchEvent(SHOOT_TOUCH_ID, 2, shootTouchX, shootTouchY) end)
 			end
 		elseif not menuVisible then
 			pcall(function()
@@ -3094,15 +3186,18 @@ local function setupCombatAndESP()
 	end
 
 	CTX.stopFiring = function()
-		if firing then setTrigger(false); firing = false end
+		if firing or shootTouchActive then
+			setTrigger(false)
+			firing = false
+		end
 	end
 
 	RunService:BindToRenderStep("KlyrixAutoShoot", Enum.RenderPriority.Last.Value + 1, function()
 		if state.unloaded then return end
 		local cam = workspace.CurrentCamera
 		local myChar = player.Character
-		if not CTX.inMatch or not cam or not (myChar and aliveHumanoid(myChar)) or (menuVisible and not AIM.AutoFarm) then
-			if firing then setTrigger(false); firing = false end
+		if not CTX.inMatch or not cam or not (myChar and aliveHumanoid(myChar)) or menuVisible then
+			if firing or shootTouchActive then setTrigger(false); firing = false end
 			return
 		end
 
@@ -3124,7 +3219,7 @@ local function setupCombatAndESP()
 
 		local allowed = (AIM.AutoFarm and CTX.farmTarget ~= nil) or (AIM.AutoShoot == "All") or (AIM.AutoShoot == "Phone" and isMobileDevice())
 		if not allowed then
-			if firing then setTrigger(false); firing = false end
+			if firing or shootTouchActive then setTrigger(false); firing = false end
 			return
 		end
 
@@ -3158,7 +3253,7 @@ local function setupCombatAndESP()
 				firing = true
 				lastShot = now
 			end
-		elseif firing then
+		elseif firing or shootTouchActive then
 			setTrigger(false)
 			firing = false
 		end
@@ -3198,7 +3293,7 @@ local function setupCombatAndESP()
 	table.insert(state.onClose, function()
 		AIM.EditionFaker = false
 		pushDeviceToServer(getRealDevice(), true)
-		if firing then setTrigger(false) end
+		if firing or shootTouchActive then setTrigger(false) end
 		pcall(function() RunService:UnbindFromRenderStep("KlyrixAimMain") end)
 		pcall(function() RunService:UnbindFromRenderStep("KlyrixCameraOverride") end)
 		pcall(function() RunService:UnbindFromRenderStep("KlyrixAutoShoot") end)
@@ -3780,7 +3875,7 @@ local function setupVisualsAndPets()
 	end)
 end
 
--- [[ АВТОФАРМ 1v1 + АВТО-ИНЖЕКТ ]]
+-- [[ АВТОФАРМ 1v1 + БЕЗОПАСНЫЙ ТАП PLAY → 1v1 + АВТО-ИНЖЕКТ ]]
 local function setupAutoFarm()
 	local aimToggle, aimSlider, aimChoice = CTX.aimToggle, CTX.aimSlider, CTX.aimChoice
 	local farmStatusLbl, injStatusLbl
@@ -3904,12 +3999,25 @@ local function setupAutoFarm()
 
 		aimToggle(fRight, "Авто-инжект (Delta / Xeno)", "AutoInject")
 		injStatusLbl = addInfoText(fRight, "Инжектор: " .. getExecutorName(), PALETTE.SubText)
-		addInfoText(fRight, "В лобби жмёт Play → 1v1 (не стоит в центре), на арене сам выбирает карту и пушки, в бою обходит стены.", PALETTE.SubText)
-		addButton(fRight, "Нажать Play → 1v1 сейчас", function()
+		addInfoText(fRight, "Закрой меню после включения — скрипт сам нативно нажмёт Play, потом 1v1 (кнопки не ломает).", PALETTE.SubText)
+		addButton(fRight, "Запустить 1v1 сейчас (закроет меню)", function()
+			setMenuVisible(false)
+			task.wait(0.35)
+			uiScan.at = 0
 			local st = CTX.scanRivalsState()
-			if st.mode1v1Btn then clickGuiButton(st.mode1v1Btn)
-			elseif st.playBtn then clickGuiButton(st.playBtn)
-			else notify("Поиск 1v1", "Кнопка Play сейчас не видна.", 2.5) end
+			if st.mode1v1Target then
+				tapGuiObject(st.mode1v1Target)
+			elseif st.playTarget then
+				tapGuiObject(st.playTarget)
+				task.wait(0.75)
+				uiScan.at = 0
+				local st2 = CTX.scanRivalsState()
+				if st2.mode1v1Target then
+					tapGuiObject(st2.mode1v1Target)
+				end
+			else
+				notify("Поиск 1v1", "Кнопка Play сейчас не видна.", 2.5)
+			end
 		end)
 		farmStatusLbl = addInfoText(fRight, "Статус: Выключен", PALETTE.Gold)
 
@@ -3958,23 +4066,41 @@ local function setupAutoFarm()
 		local phase = st.phase
 		local now = os.clock()
 
+		if phase == "RANGE" then
+			CTX.farmTarget = nil
+			if CTX.stopFiring then CTX.stopFiring() end
+			if farmStatusLbl then farmStatusLbl.Text = "Статус: В тире (выйди в лобби)" end
+			return
+		end
+
+		-- В лобби тапаем Play -> 1v1 ТОЛЬКО когда меню скрипта закрыто (чтобы не бить по своему окну)
 		if phase == "LOBBY" then
 			CTX.farmTarget = nil
 			if CTX.stopFiring then CTX.stopFiring() end
-			if AIM.AutoQueue1v1 and now - lastActionAt >= 1.2 then
-				if st.mode1v1Btn then
+			if not AIM.AutoQueue1v1 then
+				if farmStatusLbl then farmStatusLbl.Text = "Статус: В лобби (ожидание)" end
+				return
+			end
+			if menuVisible then
+				if farmStatusLbl then farmStatusLbl.Text = "Статус: Закрой меню для старта 1v1" end
+				return
+			end
+			if now - lastActionAt >= 1.5 then
+				if st.queueConfirmTarget then
 					lastActionAt = now
-					if farmStatusLbl then farmStatusLbl.Text = "Статус: Выбираю режим 1v1..." end
-					clickGuiButton(st.mode1v1Btn)
-				elseif st.playBtn then
+					if farmStatusLbl then farmStatusLbl.Text = "Статус: Подтверждаю очередь..." end
+					tapGuiObject(st.queueConfirmTarget)
+				elseif st.mode1v1Target then
+					lastActionAt = now
+					if farmStatusLbl then farmStatusLbl.Text = "Статус: Нажимаю 1v1..." end
+					tapGuiObject(st.mode1v1Target)
+				elseif st.playTarget and not st.modeMenuOpen then
 					lastActionAt = now
 					if farmStatusLbl then farmStatusLbl.Text = "Статус: Нажимаю Play..." end
-					clickGuiButton(st.playBtn)
+					tapGuiObject(st.playTarget)
 				elseif farmStatusLbl then
-					farmStatusLbl.Text = "Статус: В лобби (ищу Play)"
+					farmStatusLbl.Text = "Статус: В лобби (жду Play/1v1)"
 				end
-			elseif not AIM.AutoQueue1v1 and farmStatusLbl then
-				farmStatusLbl.Text = "Статус: В лобби (ожидание)"
 			end
 			return
 		end
@@ -3987,11 +4113,11 @@ local function setupAutoFarm()
 
 		if phase == "MAPVOTE" then
 			CTX.farmTarget = nil
-			if AIM.AutoMapVote and #st.mapBtns > 0 and now - lastActionAt >= 1.0 then
+			if not menuVisible and AIM.AutoMapVote and #st.mapTargets > 0 and now - lastActionAt >= 1.2 then
 				lastActionAt = now
-				table.sort(st.mapBtns, function(a, b) return a.Score > b.Score end)
-				if farmStatusLbl then farmStatusLbl.Text = "Статус: Выбираю карту " .. st.mapBtns[1].Name end
-				clickGuiButton(st.mapBtns[1].Btn)
+				table.sort(st.mapTargets, function(a, b) return a.Score > b.Score end)
+				if farmStatusLbl then farmStatusLbl.Text = "Статус: Выбираю карту " .. st.mapTargets[1].Name end
+				tapGuiObject(st.mapTargets[1].Obj)
 			elseif farmStatusLbl then
 				farmStatusLbl.Text = "Статус: Голосование за карту..."
 			end
@@ -4000,11 +4126,11 @@ local function setupAutoFarm()
 
 		if phase == "LOADOUT" then
 			CTX.farmTarget = nil
-			if AIM.AutoBestWeapon and #st.weaponBtns > 0 and now - lastActionAt >= 0.48 then
+			if not menuVisible and AIM.AutoBestWeapon and #st.weaponTargets > 0 and now - lastActionAt >= 0.65 then
 				lastActionAt = now
-				table.sort(st.weaponBtns, function(a, b) return a.Score > b.Score end)
-				if farmStatusLbl then farmStatusLbl.Text = "Статус: Беру " .. st.weaponBtns[1].Name end
-				clickGuiButton(st.weaponBtns[1].Btn)
+				table.sort(st.weaponTargets, function(a, b) return a.Score > b.Score end)
+				if farmStatusLbl then farmStatusLbl.Text = "Статус: Беру " .. st.weaponTargets[1].Name end
+				tapGuiObject(st.weaponTargets[1].Obj)
 			elseif farmStatusLbl then
 				farmStatusLbl.Text = "Статус: Выбор оружия..."
 			end
@@ -4014,9 +4140,9 @@ local function setupAutoFarm()
 		if phase == "ROUND_END" or phase == "DEAD" or phase == "PREP" then
 			CTX.farmTarget = nil
 			if CTX.stopFiring then CTX.stopFiring() end
-			if phase == "ROUND_END" and AIM.AutoRematch and #st.endBtns > 0 and now - lastActionAt >= 1.5 then
+			if not menuVisible and phase == "ROUND_END" and AIM.AutoRematch and #st.endTargets > 0 and now - lastActionAt >= 1.6 then
 				lastActionAt = now
-				clickGuiButton(st.endBtns[1].Btn)
+				tapGuiObject(st.endTargets[1].Obj)
 			end
 			if farmStatusLbl then
 				farmStatusLbl.Text = (phase == "PREP") and "Статус: Обратный отсчёт..." or "Статус: Ожидание раунда..."
@@ -4024,6 +4150,7 @@ local function setupAutoFarm()
 			return
 		end
 
+		-- ФАЗА БОЙ
 		local char = player.Character
 		local hum = char and CTX.aliveHumanoid(char)
 		local hrp = char and char:FindFirstChild("HumanoidRootPart")
